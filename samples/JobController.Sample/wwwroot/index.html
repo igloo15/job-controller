@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>JobController sample</title>
+<style>
+  :root { color-scheme: light dark; --bg:#f6f7f9; --card:#fff; --text:#1c2128; --muted:#667085; --line:#e4e7ec;
+          --ok:#1a7f4b; --bad:#c0392b; --run:#1f6feb; --warn:#9a6700; --idle:#667085; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#0f1318; --card:#171c23; --text:#e6e9ee; --muted:#9aa4b2; --line:#272e38;
+          --ok:#4cc38a; --bad:#ff7b72; --run:#6cb0ff; --warn:#e3b341; --idle:#9aa4b2; } }
+  * { box-sizing: border-box; }
+  body { margin:0; font:14px/1.45 system-ui, sans-serif; background:var(--bg); color:var(--text); }
+  main { max-width:1100px; margin:0 auto; padding:20px; }
+  h1 { font-size:20px; margin:0 0 4px; } h2 { font-size:13px; text-transform:uppercase; letter-spacing:.05em; color:var(--muted); margin:0 0 10px; }
+  .sub { color:var(--muted); margin-bottom:16px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:14px 16px; margin-bottom:16px; }
+  table { width:100%; border-collapse:collapse; } th,td { text-align:left; padding:7px 8px; border-bottom:1px solid var(--line); vertical-align:top; }
+  th { color:var(--muted); font-weight:500; font-size:12px; } tr:last-child td { border-bottom:0; }
+  tr.task { cursor:pointer; } tr.task:hover { background:color-mix(in srgb, var(--line) 40%, transparent); }
+  .badge { display:inline-block; padding:1px 8px; border-radius:99px; font-size:12px; border:1px solid currentColor; }
+  .Running,.Pending { color:var(--run); } .Idle,.Cancelled { color:var(--idle); } .Disabled { color:var(--warn); }
+  .Succeeded { color:var(--ok); } .Failed,.TimedOut,.Invalid { color:var(--bad); }
+  button { font:inherit; padding:3px 10px; border-radius:6px; border:1px solid var(--line); background:var(--card); color:var(--text); cursor:pointer; }
+  button:hover { border-color:var(--run); } button:disabled { opacity:.45; cursor:default; }
+  .bar { display:flex; gap:16px; flex-wrap:wrap; align-items:center; }
+  .muted { color:var(--muted); } .err { color:var(--bad); } code { font:12px ui-monospace, monospace; }
+  .cols { display:grid; grid-template-columns:1fr 1fr; gap:16px; } @media (max-width:800px) { .cols { grid-template-columns:1fr; } }
+  pre { margin:6px 0 0; white-space:pre-wrap; word-break:break-word; font:12px ui-monospace, monospace; color:var(--muted); }
+</style>
+</head>
+<body>
+<main>
+  <h1>JobController sample</h1>
+  <div class="sub">Tasks loaded from a git repository and run on the host's Quartz scheduler. Refreshes every 3 seconds.</div>
+
+  <div class="card"><div class="bar" id="sync"></div></div>
+
+  <div class="card"><h2>Tasks</h2>
+    <table><thead><tr><th>Task</th><th>Language</th><th>Schedule</th><th>State</th><th>Next run</th><th>Last run</th><th></th></tr></thead>
+    <tbody id="tasks"></tbody></table>
+    <div class="muted" id="hint" style="margin-top:8px">Click a task to see its run history.</div>
+  </div>
+
+  <div class="cols">
+    <div class="card"><h2>Running now</h2><div id="running"></div></div>
+    <div class="card"><h2>Upcoming (next 24 h)</h2><div id="schedule"></div></div>
+  </div>
+
+  <div class="card" id="historyCard" hidden><h2 id="historyTitle">History</h2><div id="history"></div></div>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]));
+const badge = (s) => `<span class="badge ${esc(s)}">${esc(s)}</span>`;
+const dur = (a, b) => { const ms = new Date(b) - new Date(a); return ms < 1000 ? ms + ' ms' : (ms / 1000).toFixed(1) + ' s'; };
+function rel(iso) {
+  if (!iso) return '–';
+  const s = Math.round((new Date(iso) - Date.now()) / 1000), abs = Math.abs(s);
+  const t = abs < 90 ? abs + 's' : abs < 5400 ? Math.round(abs / 60) + 'm' : abs < 172800 ? Math.round(abs / 3600) + 'h' : Math.round(abs / 86400) + 'd';
+  return s >= 0 ? 'in ' + t : t + ' ago';
+}
+const get = (u) => fetch(u).then((r) => r.json());
+let selected = null, defs = {};
+
+async function post(url) {
+  const r = await fetch(url, { method: 'POST' });
+  if (!r.ok) alert((await r.json().catch(() => ({}))).error ?? 'Request failed: ' + r.status);
+  refresh();
+}
+window.trigger = (id) => post(`/api/tasks/${encodeURIComponent(id)}/trigger`);
+window.cancelRun = (id) => post(`/api/runs/${id}/cancel`);
+window.syncNow = () => post('/api/sync');
+window.select = (id) => { selected = id; refresh(); };
+
+async function refresh() {
+  try {
+    const [sync, tasks, status, running, schedule] = await Promise.all([
+      get('/api/sync'), get('/api/tasks'), get('/api/status'), get('/api/running'), get('/api/schedule?hours=24&max=12')]);
+    defs = Object.fromEntries(tasks.map((t) => [t.id, t]));
+
+    $('sync').innerHTML = `
+      <div><b>Repository</b> ${sync.revision ? '<code>' + esc(sync.revision.slice(0, 8)) + '</code>' : '<span class="muted">not loaded yet</span>'}</div>
+      <div class="muted">last success ${rel(sync.lastSuccess)}</div>
+      ${sync.lastError ? `<div class="err">sync error: ${esc(sync.lastError)}</div>` : ''}
+      <div style="margin-left:auto"><button onclick="syncNow()">Sync now</button></div>`;
+
+    $('tasks').innerHTML = status.map((s) => {
+      const d = defs[s.taskId], sc = d?.schedule;
+      const when = !sc ? '' : sc.cron ? `<code>${esc(sc.cron)}</code> ${esc(sc.timeZone)}` : `every <code>${esc(sc.interval)}</code>`;
+      const last = s.lastRun ? `${badge(s.lastRun.status)} <span class="muted">${rel(s.lastRun.completedAt ?? s.lastRun.startedAt)}</span>` : '<span class="muted">never</span>';
+      const errs = s.validationErrors?.length ? `<pre class="err">${esc(s.validationErrors.join('\n'))}</pre>` : '';
+      return `<tr class="task" onclick="select('${esc(s.taskId)}')">
+        <td><b>${esc(d?.name ?? s.taskId)}</b><div class="muted">${esc(s.taskId)}${d?.tags?.length ? ' · ' + esc(d.tags.join(', ')) : ''}</div>${errs}</td>
+        <td>${esc(d?.script.language ?? '')}</td><td>${when}</td><td>${badge(s.state)}</td>
+        <td>${rel(s.nextFireTime)}</td><td>${last}</td>
+        <td>${d ? `<button onclick="event.stopPropagation();trigger('${esc(s.taskId)}')" ${s.state === 'Disabled' ? 'disabled' : ''}>Run now</button>` : ''}</td></tr>`;
+    }).join('') || '<tr><td colspan="7" class="muted">No tasks loaded.</td></tr>';
+
+    $('running').innerHTML = running.length ? running.map((r) => `
+      <div style="display:flex;gap:8px;align-items:center;justify-content:space-between;padding:4px 0">
+        <div>${badge(r.status)} <b>${esc(r.taskId)}</b> <span class="muted">attempt ${r.attempt}, started ${rel(r.startedAt)}</span></div>
+        <button onclick="cancelRun('${esc(r.runId)}')">Cancel</button></div>`).join('') : '<span class="muted">Nothing is running.</span>';
+
+    $('schedule').innerHTML = schedule.length ? '<table><tbody>' + schedule.map((o) =>
+      `<tr><td>${esc(o.taskId)}</td><td class="muted">${esc(new Date(o.fireTime).toLocaleTimeString())}</td><td class="muted">${rel(o.fireTime)}</td></tr>`).join('') + '</tbody></table>'
+      : '<span class="muted">No upcoming runs.</span>';
+
+    if (selected) {
+      const runs = await get(`/api/history/${encodeURIComponent(selected)}?limit=15`);
+      $('historyCard').hidden = false;
+      $('historyTitle').textContent = `History: ${selected}`;
+      $('history').innerHTML = runs.length ? '<table><thead><tr><th>Status</th><th>Trigger</th><th>Started</th><th>Took</th><th>Attempts</th><th>Output / error</th></tr></thead><tbody>' +
+        runs.map((r) => `<tr><td>${badge(r.status)}</td><td>${esc(r.trigger)}</td><td class="muted">${rel(r.startedAt)}</td>
+          <td>${r.completedAt ? dur(r.startedAt, r.completedAt) : '…'}</td><td>${r.attempt}</td>
+          <td>${r.error ? `<pre class="err">${esc(r.error)}</pre>` : r.output ? `<pre>${esc(r.output)}</pre>` : ''}</td></tr>`).join('') + '</tbody></table>'
+        : '<span class="muted">No runs yet.</span>';
+    }
+  } catch (e) { $('sync').innerHTML = `<div class="err">Cannot reach the API: ${esc(e.message)}</div>`; }
+}
+refresh(); setInterval(refresh, 3000);
+</script>
+</body>
+</html>

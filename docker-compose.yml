@@ -1,0 +1,49 @@
+# Runs the sample app plus everything it needs:
+#   tasks-repo : a git server (git://) seeded with the example tasks; push to it to change tasks live
+#   app        : the ASP.NET sample host, with the Python and Node runtimes the tasks need
+#
+#   docker compose up --build
+#   open http://localhost:8080
+services:
+  tasks-repo:
+    build:
+      context: .
+      dockerfile: docker/git-server.Dockerfile
+    ports:
+      - "${GIT_PORT:-9418}:9418"
+    volumes:
+      - tasks-repo-data:/repos
+    healthcheck:
+      test: ["CMD", "git", "ls-remote", "git://127.0.0.1/tasks.git"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  app:
+    build:
+      context: .
+      dockerfile: docker/app.Dockerfile
+    ports:
+      - "${APP_PORT:-8080}:8080"
+    environment:
+      JobController__Repository__Url: git://tasks-repo/tasks.git
+      JobController__Repository__Branch: main
+      JobController__SyncInterval: "00:00:10"
+      # For a private HTTPS repository instead, set the URL above and add:
+      #   JobController__Repository__Credentials__Username: x-access-token
+      #   JobController__Repository__Credentials__Password: ${TASKS_TOKEN}
+    volumes:
+      - app-data:/data
+    depends_on:
+      tasks-repo:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8080/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 10s
+
+volumes:
+  tasks-repo-data:
+  app-data:

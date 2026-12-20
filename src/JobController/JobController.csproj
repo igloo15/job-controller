@@ -1,0 +1,43 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <RootNamespace>JobController</RootNamespace>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <!-- TODO: remove once the public surface is fully documented -->
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
+
+    <!-- NuGet package metadata -->
+    <PackageId>JobController</PackageId>
+    <Description>Git-driven job orchestrator for ASP.NET applications. Loads C#, Python, Lua and JavaScript/TypeScript tasks from a git repository and runs them on a schedule.</Description>
+    <Authors>Michael Tolland</Authors>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageTags>jobs;scheduler;orchestrator;git;cron;scripting;aspnetcore</PackageTags>
+    <RepositoryType>git</RepositoryType>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Quartz" />
+    <PackageReference Include="LibGit2Sharp" />
+    <PackageReference Include="YamlDotNet" />
+    <PackageReference Include="JsonSchema.Net" />
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp.Scripting" />
+    <PackageReference Include="Jint" />
+    <PackageReference Include="MoonSharp" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="../../README.md" Pack="true" PackagePath="/" />
+    <InternalsVisibleTo Include="JobController.Tests" />
+    <!-- Single source of truth: the published schema is also what the loader validates against. -->
+    <EmbeddedResource Include="../../docs/schemas/task.schema.json" LogicalName="task.schema.json" />
+    <EmbeddedResource Include="Execution/Shims/bootstrap.py" LogicalName="bootstrap.py" />
+    <EmbeddedResource Include="Execution/Shims/bootstrap.mjs" LogicalName="bootstrap.mjs" />
+  </ItemGroup>
+
+</Project>

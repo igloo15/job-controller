@@ -1,0 +1,15 @@
+# yaml-language-server: $schema=../../../schemas/task.schema.json
+schemaVersion: 1
+name: Cache warmer
+description: Pre-computes the data the dashboard reads first thing in the morning.
+tags: [performance]
+schedule:
+  cron: "0 0 6 * * ?"
+  timeZone: UTC
+script:
+  language: typescript
+  file: main.ts
+execution:
+  timeout: PT2M
+parameters:
+  regions: [eu, us, apac]
