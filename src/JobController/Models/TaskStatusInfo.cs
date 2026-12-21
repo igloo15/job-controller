@@ -6,6 +6,9 @@ public enum TaskState
     Running,
     Disabled,
 
+    /// <summary>Scheduled firings are skipped until the task is resumed. Manual triggers still work.</summary>
+    Paused,
+
     /// <summary>The definition failed validation; <see cref="TaskStatusInfo.ValidationErrors"/> says why.</summary>
     Invalid,
 }

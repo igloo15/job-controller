@@ -1,3 +1,4 @@
+using JobController.Abstractions;
 using Microsoft.Extensions.Logging;
 
 namespace JobController.Scripting;
@@ -10,13 +11,15 @@ public sealed class ScriptContext
 {
     internal ScriptContext(
         string taskId, Guid runId, int attempt, string trigger,
-        IReadOnlyDictionary<string, object?> parameters, ScriptLog log, CancellationToken cancellationToken)
+        IReadOnlyDictionary<string, object?> parameters, IReadOnlyDictionary<string, string> secrets,
+        ScriptLog log, CancellationToken cancellationToken)
     {
         TaskId = taskId;
         RunId = runId;
         Attempt = attempt;
         Trigger = trigger;
         Parameters = parameters;
+        Secrets = secrets;
         Log = log;
         CancellationToken = cancellationToken;
     }
@@ -34,6 +37,9 @@ public sealed class ScriptContext
     /// <summary>The <c>parameters</c> map from <c>task.yaml</c>. Numbers are <see cref="long"/> or <see cref="double"/>, maps are dictionaries, lists are <c>List&lt;object?&gt;</c>.</summary>
     public IReadOnlyDictionary<string, object?> Parameters { get; }
 
+    /// <summary>The secrets listed under <c>secrets:</c> in <c>task.yaml</c>, by name. Values are masked (<c>***</c>) if they appear in logs, results or errors.</summary>
+    public IReadOnlyDictionary<string, string> Secrets { get; }
+
     public ScriptLog Log { get; }
 
     /// <summary>Cancelled on timeout, manual cancel or host shutdown. Long-running C# scripts should observe it.</summary>
@@ -46,8 +52,15 @@ public sealed class ScriptContext
 public sealed class ScriptLog
 {
     private readonly ILogger _logger;
+    private readonly IScriptLogSink? _sink;
+    private readonly Execution.Redactor _redactor;
 
-    internal ScriptLog(ILogger logger) => _logger = logger;
+    internal ScriptLog(ILogger logger, IScriptLogSink? sink = null, Execution.Redactor? redactor = null)
+    {
+        _logger = logger;
+        _sink = sink;
+        _redactor = redactor ?? Execution.Redactor.None;
+    }
 
     public void Debug(string message) => Write(LogLevel.Debug, message);
 
@@ -57,5 +70,10 @@ public sealed class ScriptLog
 
     public void Error(string message) => Write(LogLevel.Error, message);
 
-    internal void Write(LogLevel level, string message) => _logger.Log(level, "{Message}", message);
+    internal void Write(LogLevel level, string message)
+    {
+        message = _redactor.Apply(message) ?? "";
+        _logger.Log(level, "{Message}", message);
+        _sink?.Write(level, message);
+    }
 }

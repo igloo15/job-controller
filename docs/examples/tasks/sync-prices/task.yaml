@@ -8,6 +8,6 @@ script:
   language: python
   file: main.py
 execution:
-  allowOverlap: false
+  overlap: skip
 parameters:
   source: https://example.com/prices.json

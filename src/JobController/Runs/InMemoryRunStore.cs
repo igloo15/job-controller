@@ -28,6 +28,49 @@ internal sealed class InMemoryRunStore(IOptions<Options.JobControllerOptions> op
         }
     }
 
+    /// <summary>Loads runs recovered from persistent history (newest kept, bounded by the per-task limit).</summary>
+    public void Seed(IEnumerable<TaskRun> runs)
+    {
+        foreach (var group in runs.GroupBy(r => r.TaskId))
+        {
+            var list = _history.GetOrAdd(group.Key, _ => new LinkedList<TaskRun>());
+            lock (list)
+            {
+                foreach (var run in group.OrderBy(r => r.StartedAt))
+                {
+                    list.AddFirst(run);
+                }
+
+                while (list.Count > options.Value.RunHistoryPerTask)
+                {
+                    list.RemoveLast();
+                }
+            }
+        }
+    }
+
+    public TaskRun? Find(Guid runId)
+    {
+        if (_active.TryGetValue(runId, out var active))
+        {
+            return active;
+        }
+
+        foreach (var list in _history.Values)
+        {
+            lock (list)
+            {
+                var found = list.FirstOrDefault(r => r.RunId == runId);
+                if (found is not null)
+                {
+                    return found;
+                }
+            }
+        }
+
+        return null;
+    }
+
     public IReadOnlyList<TaskRun> GetActive() => [.. _active.Values.OrderBy(r => r.StartedAt)];
 
     public TaskRun? GetActive(string taskId) => _active.Values.FirstOrDefault(r => r.TaskId == taskId);

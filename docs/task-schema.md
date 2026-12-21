@@ -23,7 +23,7 @@ script:
 
 execution:
   timeout: PT10M
-  allowOverlap: false
+  overlap: skip
   retry:
     maxAttempts: 3
     delay: PT30S
@@ -47,6 +47,7 @@ parameters:
 | `script` | yes | object | — | See below. |
 | `execution` | no | object | see below | |
 | `parameters` | no | map | `{}` | Passed to the script as `ctx.parameters`. |
+| `secrets` | no | string[] | `[]` | Names of secrets the script needs, delivered as `ctx.secrets`. Values come from the host app (`JobController:Secrets:<NAME>`), never from the repository. A missing secret fails the run. Names match `^[A-Za-z_][A-Za-z0-9_]{0,63}$`. |
 
 ### `schedule` (exactly one of `cron` / `interval`)
 
@@ -80,7 +81,8 @@ Cron quick reference (Quartz):
 | Field | Type | Default | Notes |
 |---|---|---|---|
 | `timeout` | ISO 8601 duration | `PT5M` | Run is cancelled and marked `TimedOut`. |
-| `allowOverlap` | bool | `false` | If false, a firing while the previous run is active is skipped. |
+| `overlap` | enum | `skip` | What a firing does while the previous run is still active: `skip` (drop it), `allow` (run concurrently), `queue` (wait for the active run; at most one waiter, further firings coalesce into it), `replace` (cancel the active run, then start). |
+| `warnAfter` | ISO 8601 duration | none | Raise a "slow run" event and metric when an attempt exceeds this. Must be positive and shorter than `timeout`. The run is not stopped. |
 | `retry.maxAttempts` | int 1–10 | `1` | Total attempts, including the first. |
 | `retry.delay` | ISO 8601 duration | `PT30S` | Wait before the first retry. |
 | `retry.backoffFactor` | number ≥ 1 | `1` | Multiplier applied to the delay after each failure. |

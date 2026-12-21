@@ -27,6 +27,12 @@ if (string.IsNullOrWhiteSpace(builder.Configuration["JobController:Repository:Ur
 
 builder.Services.AddJobController(builder.Configuration);
 
+// Optional: observe runs. Any number of IRunListener registrations are called for every run, slow run and failed sync.
+builder.Services.AddSingleton<IRunListener, ConsoleRunListener>();
+
+// Optional: OpenTelemetry. The library publishes a Meter and an ActivitySource, both named "JobController"
+// (see JobControllerTelemetry.Name), so any exporter can subscribe: .AddMeter("JobController") / .AddSource("JobController").
+
 builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.Converters.Add(new JsonStringEnumConverter()));
 
 var app = builder.Build();
@@ -82,8 +88,43 @@ api.MapPost("/tasks/{id}/trigger", async (string id, IJobController jobs, Cancel
     }
 });
 
+api.MapGet("/runs/{runId:guid}/logs", async (Guid runId, IJobController jobs, CancellationToken ct) => await jobs.GetRunLogsAsync(runId, ct));
+
+api.MapPost("/tasks/{id}/pause", async (string id, IJobController jobs, CancellationToken ct) =>
+{
+    try
+    {
+        await jobs.PauseAsync(id, ct);
+        return Results.Ok();
+    }
+    catch (KeyNotFoundException ex)
+    {
+        return Results.NotFound(new { error = ex.Message });
+    }
+});
+
+api.MapPost("/tasks/{id}/resume", async (string id, IJobController jobs, CancellationToken ct) =>
+{
+    try
+    {
+        await jobs.ResumeAsync(id, ct);
+        return Results.Ok();
+    }
+    catch (KeyNotFoundException ex)
+    {
+        return Results.NotFound(new { error = ex.Message });
+    }
+});
+
 api.MapPost("/runs/{runId:guid}/cancel", (Guid runId, IJobController jobs)
     => jobs.Cancel(runId) ? Results.Ok() : Results.NotFound());
+
+// Push-triggered sync: point your git host's push webhook at POST /hooks/git (GitHub HMAC or GitLab token).
+// Only mapped when a secret is configured; the library refuses to expose it unauthenticated.
+if (!string.IsNullOrEmpty(builder.Configuration["JobController:Webhook:Secret"]))
+{
+    app.MapJobControllerWebhook("/hooks/git");
+}
 
 // Health: healthy once a sync has succeeded and the latest one did not fail.
 app.MapGet("/health", (IJobController jobs) =>

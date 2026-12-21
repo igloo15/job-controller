@@ -84,6 +84,7 @@ internal sealed class LuaScriptExecutor(ILoggerFactory loggers) : IScriptExecuto
         ctx["attempt"] = e.Attempt;
         ctx["trigger"] = ScriptSupport.TriggerName(e);
         ctx["parameters"] = FromClr(script, e.Task.Parameters);
+        ctx["secrets"] = FromClr(script, e.Secrets.ToDictionary(kv => kv.Key, kv => (object?)kv.Value));
         ctx["log"] = logTable;
         return ctx;
     }

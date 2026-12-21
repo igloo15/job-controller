@@ -51,9 +51,9 @@ public sealed class YamlTaskDefinitionLoaderTests : IDisposable
         var result = await LoadAsync(Path.Combine(dir.FullName, "docs", "examples"));
 
         Assert.Empty(result.Errors);
-        Assert.Equal(["cache-warmer", "heartbeat", "nightly-cleanup", "report-builder", "sync-prices"], result.Tasks.Select(t => t.Id).Order());
+        Assert.Equal(["cache-warmer", "heartbeat", "nightly-cleanup", "report-builder", "secret-demo", "sync-prices"], result.Tasks.Select(t => t.Id).Order());
         Assert.Equal(
-            [ScriptLanguage.CSharp, ScriptLanguage.Python, ScriptLanguage.Lua, ScriptLanguage.JavaScript, ScriptLanguage.TypeScript],
+            [ScriptLanguage.CSharp, ScriptLanguage.Python, ScriptLanguage.Python, ScriptLanguage.Lua, ScriptLanguage.JavaScript, ScriptLanguage.TypeScript],
             result.Tasks.Select(t => t.Script.Language).Order());
     }
 
@@ -76,7 +76,7 @@ public sealed class YamlTaskDefinitionLoaderTests : IDisposable
               file: main.py
             execution:
               timeout: PT10M
-              allowOverlap: true
+              overlap: queue
               retry:
                 maxAttempts: 3
                 delay: PT5S
@@ -100,7 +100,7 @@ public sealed class YamlTaskDefinitionLoaderTests : IDisposable
         Assert.True(t.Schedule.RunOnStartup);
         Assert.Equal(new DateTimeOffset(2030, 1, 1, 0, 0, 0, TimeSpan.Zero), t.Schedule.StartAt);
         Assert.Equal(TimeSpan.FromMinutes(10), t.Execution.Timeout);
-        Assert.True(t.Execution.AllowOverlap);
+        Assert.Equal(OverlapPolicy.Queue, t.Execution.Overlap);
         Assert.Equal(3, t.Execution.Retry.MaxAttempts);
         Assert.Equal(TimeSpan.FromSeconds(5), t.Execution.Retry.Delay);
         Assert.Equal(2.0, t.Execution.Retry.BackoffFactor);
@@ -126,7 +126,7 @@ public sealed class YamlTaskDefinitionLoaderTests : IDisposable
         Assert.Equal("UTC", t.Schedule.TimeZone);
         Assert.Equal(TimeSpan.FromMinutes(5), t.Execution.Timeout);
         Assert.Equal(1, t.Execution.Retry.MaxAttempts);
-        Assert.False(t.Execution.AllowOverlap);
+        Assert.Equal(OverlapPolicy.Skip, t.Execution.Overlap);
     }
 
     [Theory]

@@ -20,6 +20,9 @@ internal sealed class FakeExecutor(
 
 internal static class Tasks
 {
+    public static JobController.Scheduling.TaskEntry Entry(TaskDefinition def, string? directory = null)
+        => new(def, DateTimeOffset.UtcNow, null, [], directory ?? Path.GetTempPath());
+
     public static TaskDefinition Make(
         string id = "t",
         bool enabled = true,

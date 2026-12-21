@@ -29,6 +29,10 @@ services:
       JobController__Repository__Url: git://tasks-repo/tasks.git
       JobController__Repository__Branch: main
       JobController__SyncInterval: "00:00:10"
+      # Secrets tasks may request with `secrets:` in task.yaml (only this section is readable by tasks).
+      JobController__Secrets__DEMO_TOKEN: ${DEMO_TOKEN:-demo-token-value}
+      # Push webhook: POST http://localhost:8080/hooks/git (GitHub HMAC or GitLab token). Gives instant sync after a push.
+      JobController__Webhook__Secret: ${WEBHOOK_SECRET:-dev-webhook-secret}
       # For a private HTTPS repository instead, set the URL above and add:
       #   JobController__Repository__Credentials__Username: x-access-token
       #   JobController__Repository__Credentials__Password: ${TASKS_TOKEN}

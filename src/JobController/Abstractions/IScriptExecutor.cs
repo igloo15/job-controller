@@ -1,4 +1,5 @@
 using JobController.Models;
+using JobController.Scripting;
 
 namespace JobController.Abstractions;
 
@@ -21,7 +22,14 @@ public sealed record ScriptExecutionContext(
     Guid RunId,
     int Attempt,
     RunTrigger Trigger,
-    IServiceProvider Services);
+    IServiceProvider Services)
+{
+    /// <summary>Values of the secrets the task asked for, by name. Never log them: <see cref="ScriptLog"/> masks them for you.</summary>
+    public IReadOnlyDictionary<string, string> Secrets { get; init; } = new Dictionary<string, string>();
+
+    /// <summary>Where script log lines are also recorded. May be <c>null</c>.</summary>
+    public IScriptLogSink? LogSink { get; init; }
+}
 
 /// <param name="Output">Value returned by the script, serialised as JSON; null when none.</param>
 public sealed record ScriptResult(string? Output = null);

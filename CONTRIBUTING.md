@@ -12,6 +12,8 @@ Thanks for helping out.
 | Path | Purpose |
 |---|---|
 | `src/JobController` | The library |
+| `src/JobController.ScriptHost` | Worker process for out-of-process C# tasks (built and copied into the library's output) |
+| `src/JobController.Cli` | `jobcontroller` dotnet tool: `validate` and `list` for task repositories |
 | `tests/JobController.Tests` | xUnit v3 tests (NSubstitute for mocks) |
 | `docs/` | User docs and the `task.yaml` JSON Schema |
 

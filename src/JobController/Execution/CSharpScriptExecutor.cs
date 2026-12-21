@@ -6,11 +6,13 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using JobController.Abstractions;
 using JobController.Models;
+using JobController.Options;
 using JobController.Scripting;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Scripting;
 using Microsoft.CodeAnalysis.Scripting;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 
 namespace JobController.Execution;
 
@@ -27,7 +29,7 @@ public sealed class CSharpScriptGlobals
 /// A script that ignores <see cref="ScriptContext.CancellationToken"/> is abandoned on cancel or timeout (the run ends, but its
 /// thread keeps running) because managed code cannot be aborted safely.
 /// </summary>
-internal sealed class CSharpScriptExecutor(ILoggerFactory loggers) : IScriptExecutor
+internal sealed class CSharpInProcessExecutor(ILoggerFactory loggers) : IScriptExecutor
 {
     private static readonly ScriptOptions Options = ScriptOptions.Default
         .AddReferences(
@@ -91,4 +93,16 @@ internal sealed class CSharpScriptExecutor(ILoggerFactory loggers) : IScriptExec
         _cache[context.Task.Id] = (hash, runner);
         return runner;
     }
+}
+
+/// <summary>Chooses between in-process and out-of-process C# execution from <see cref="JobControllerOptions.CSharp"/>.</summary>
+internal sealed class CSharpScriptExecutor(
+    IOptions<JobControllerOptions> options, CSharpInProcessExecutor inProcess, CSharpProcessExecutor process) : IScriptExecutor
+{
+    public IReadOnlyCollection<ScriptLanguage> Languages { get; } = [ScriptLanguage.CSharp];
+
+    public Task<ScriptResult> ExecuteAsync(ScriptExecutionContext context, CancellationToken cancellationToken)
+        => options.Value.CSharp.Isolation == CSharpIsolation.Process
+            ? process.ExecuteAsync(context, cancellationToken)
+            : inProcess.ExecuteAsync(context, cancellationToken);
 }

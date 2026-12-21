@@ -13,10 +13,10 @@ internal static class ScriptSupport
     public static string TriggerName(ScriptExecutionContext e) => e.Trigger.ToString().ToLowerInvariant();
 
     public static ScriptLog CreateLog(ILoggerFactory factory, ScriptExecutionContext e)
-        => new(factory.CreateLogger($"JobController.Scripts.{e.Task.Id}"));
+        => new(factory.CreateLogger($"JobController.Scripts.{e.Task.Id}"), e.LogSink, new Redactor(e.Secrets.Values));
 
     public static ScriptContext CreateContext(ILoggerFactory factory, ScriptExecutionContext e, CancellationToken ct)
-        => new(e.Task.Id, e.RunId, e.Attempt, TriggerName(e), e.Task.Parameters, CreateLog(factory, e), ct);
+        => new(e.Task.Id, e.RunId, e.Attempt, TriggerName(e), e.Task.Parameters, e.Secrets, CreateLog(factory, e), ct);
 
     /// <summary>The JSON payload shared by every language: identity, trigger, parameters.</summary>
     public static string ContextJson(ScriptExecutionContext e, object? extra = null)
@@ -27,6 +27,7 @@ internal static class ScriptSupport
             attempt = e.Attempt,
             trigger = TriggerName(e),
             parameters = e.Task.Parameters,
+            secrets = e.Secrets,
             script = e.ScriptPath,
             extra,
         });

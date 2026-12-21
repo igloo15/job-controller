@@ -47,7 +47,7 @@
     <div class="card"><h2>Upcoming (next 24 h)</h2><div id="schedule"></div></div>
   </div>
 
-  <div class="card" id="historyCard" hidden><h2 id="historyTitle">History</h2><div id="history"></div></div>
+  <div class="card" id="historyCard" hidden><h2 id="historyTitle">History</h2><div id="history"></div><pre id="logs" class="muted"></pre></div>
 </main>
 <script>
 const $ = (id) => document.getElementById(id);
@@ -69,6 +69,9 @@ async function post(url) {
   refresh();
 }
 window.trigger = (id) => post(`/api/tasks/${encodeURIComponent(id)}/trigger`);
+window.pause = (id) => post(`/api/tasks/${encodeURIComponent(id)}/pause`);
+window.resume = (id) => post(`/api/tasks/${encodeURIComponent(id)}/resume`);
+window.logs = async (runId) => { const l = await get(`/api/runs/${runId}/logs`); $('logs').textContent = l.map((e) => `${e.time} [${e.level}] ${e.message}`).join('\n') || '(no log lines)'; };
 window.cancelRun = (id) => post(`/api/runs/${id}/cancel`);
 window.syncNow = () => post('/api/sync');
 window.select = (id) => { selected = id; refresh(); };
@@ -94,7 +97,8 @@ async function refresh() {
         <td><b>${esc(d?.name ?? s.taskId)}</b><div class="muted">${esc(s.taskId)}${d?.tags?.length ? ' · ' + esc(d.tags.join(', ')) : ''}</div>${errs}</td>
         <td>${esc(d?.script.language ?? '')}</td><td>${when}</td><td>${badge(s.state)}</td>
         <td>${rel(s.nextFireTime)}</td><td>${last}</td>
-        <td>${d ? `<button onclick="event.stopPropagation();trigger('${esc(s.taskId)}')" ${s.state === 'Disabled' ? 'disabled' : ''}>Run now</button>` : ''}</td></tr>`;
+        <td>${d ? `<button onclick="event.stopPropagation();trigger('${esc(s.taskId)}')" ${s.state === 'Disabled' ? 'disabled' : ''}>Run now</button>
+          ${s.state === 'Paused' ? `<button onclick="event.stopPropagation();resume('${esc(s.taskId)}')">Resume</button>` : `<button onclick="event.stopPropagation();pause('${esc(s.taskId)}')" ${s.state === 'Disabled' ? 'disabled' : ''}>Pause</button>`}` : ''}</td></tr>`;
     }).join('') || '<tr><td colspan="7" class="muted">No tasks loaded.</td></tr>';
 
     $('running').innerHTML = running.length ? running.map((r) => `
@@ -110,9 +114,10 @@ async function refresh() {
       const runs = await get(`/api/history/${encodeURIComponent(selected)}?limit=15`);
       $('historyCard').hidden = false;
       $('historyTitle').textContent = `History: ${selected}`;
-      $('history').innerHTML = runs.length ? '<table><thead><tr><th>Status</th><th>Trigger</th><th>Started</th><th>Took</th><th>Attempts</th><th>Output / error</th></tr></thead><tbody>' +
+      $('history').innerHTML = runs.length ? '<table><thead><tr><th>Status</th><th>Trigger</th><th>Started</th><th>Took</th><th>Attempts</th><th>Logs</th><th>Output / error</th></tr></thead><tbody>' +
         runs.map((r) => `<tr><td>${badge(r.status)}</td><td>${esc(r.trigger)}</td><td class="muted">${rel(r.startedAt)}</td>
           <td>${r.completedAt ? dur(r.startedAt, r.completedAt) : '…'}</td><td>${r.attempt}</td>
+          <td><button onclick="logs('${esc(r.runId)}')">Logs</button></td>
           <td>${r.error ? `<pre class="err">${esc(r.error)}</pre>` : r.output ? `<pre>${esc(r.output)}</pre>` : ''}</td></tr>`).join('') + '</tbody></table>'
         : '<span class="muted">No runs yet.</span>';
     }

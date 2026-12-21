@@ -25,6 +25,7 @@ try {
     attempt: payload.attempt,
     trigger: payload.trigger,
     parameters: payload.parameters ?? {},
+    secrets: payload.secrets ?? {},
     log: {
       debug: (m) => logLine('DEBUG', m),
       info: (m) => logLine('INFO', m),

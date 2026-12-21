@@ -16,6 +16,9 @@ public sealed record TaskDefinition
 
     public IReadOnlyList<string> Tags { get; init; } = [];
 
+    /// <summary>Names of the secrets the script needs. They are resolved by <c>ISecretProvider</c> at run time and handed over as <c>ctx.secrets</c>.</summary>
+    public IReadOnlyList<string> Secrets { get; init; } = [];
+
     public required TaskSchedule Schedule { get; init; }
 
     public required ScriptReference Script { get; init; }
@@ -31,7 +34,7 @@ public sealed record TaskDefinition
     /// <summary>Commit the definition was loaded at.</summary>
     public string? Revision { get; init; }
 
-    /// <summary>SHA-256 over <c>task.yaml</c> and the script bytes. Used to detect which tasks changed between syncs.</summary>
+    /// <summary>SHA-256 over every file in the task folder. Used to detect which tasks changed between syncs.</summary>
     public string? ContentHash { get; init; }
 }
 
@@ -58,13 +61,32 @@ public sealed record TaskSchedule
 /// <summary>Points at the script file of a task.</summary>
 public sealed record ScriptReference(ScriptLanguage Language, string File);
 
+/// <summary>What happens when a task fires while one of its runs is still active.</summary>
+public enum OverlapPolicy
+{
+    /// <summary>Drop the new firing (default).</summary>
+    Skip,
+
+    /// <summary>Run the new firing concurrently with the active one.</summary>
+    Allow,
+
+    /// <summary>Run the new firing after the active one finishes. At most one firing waits; further ones are dropped.</summary>
+    Queue,
+
+    /// <summary>Cancel the active run and start the new one once it has stopped.</summary>
+    Replace,
+}
+
 /// <summary>Per-task execution policy.</summary>
 public sealed record ExecutionSettings
 {
     public TimeSpan Timeout { get; init; } = TimeSpan.FromMinutes(5);
 
-    /// <summary>Allow a new run to start while a previous run is still active.</summary>
-    public bool AllowOverlap { get; init; }
+    /// <summary>What to do when the task fires while a previous run is still active.</summary>
+    public OverlapPolicy Overlap { get; init; } = OverlapPolicy.Skip;
+
+    /// <summary>Raise a "slow run" event (and metric) when an attempt runs longer than this. Must be shorter than <see cref="Timeout"/>.</summary>
+    public TimeSpan? WarnAfter { get; init; }
 
     public RetryPolicy Retry { get; init; } = new();
 }

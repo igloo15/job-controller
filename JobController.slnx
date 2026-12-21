@@ -1,6 +1,8 @@
 <Solution>
   <Folder Name="/src/">
     <Project Path="src/JobController/JobController.csproj" />
+    <Project Path="src/JobController.Cli/JobController.Cli.csproj" />
+    <Project Path="src/JobController.ScriptHost/JobController.ScriptHost.csproj" />
   </Folder>
   <Folder Name="/samples/">
     <Project Path="samples/JobController.Sample/JobController.Sample.csproj" />

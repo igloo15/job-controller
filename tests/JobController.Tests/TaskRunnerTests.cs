@@ -1,5 +1,6 @@
 using JobController.Abstractions;
 using JobController.Execution;
+using JobController.History;
 using JobController.Models;
 using JobController.Options;
 using JobController.Runs;
@@ -19,14 +20,26 @@ public sealed class TaskRunnerTests : IDisposable
 
     public void Dispose() => _runners.ForEach(r => r.Dispose());
 
+    private readonly InMemoryRunHistoryStore _history = new();
+    private readonly Dictionary<string, string> _secrets = [];
+    private readonly List<IRunListener> _listeners = [];
+
+    private sealed class DictionarySecrets(Dictionary<string, string> values) : ISecretProvider
+    {
+        public string? GetSecret(string name) => values.GetValueOrDefault(name);
+    }
+
     private TaskRunner Create(params FakeExecutor[] executors)
     {
         var runner = new TaskRunner(
-            Microsoft.Extensions.Options.Options.Create(_options), executors, _store, new TaskRegistry(TimeProvider.System),
+            Microsoft.Extensions.Options.Options.Create(_options), executors, _listeners, _store, new DictionarySecrets(_secrets), _history,
             new ServiceCollection().BuildServiceProvider(), TimeProvider.System, NullLogger<TaskRunner>.Instance);
         _runners.Add(runner);
         return runner;
     }
+
+    private static StartOutcome Start(TaskRunner runner, TaskDefinition def, RunTrigger trigger, out Guid id)
+        => runner.TryStart(Tasks.Entry(def), trigger, out id);
 
     private TaskRun Last(string id) => _store.GetHistory(id, 1)[0];
 
@@ -50,7 +63,7 @@ public sealed class TaskRunnerTests : IDisposable
     {
         var runner = Create(Succeeds("42"));
 
-        Assert.Equal(StartOutcome.Started, runner.TryStart(Tasks.Make(), RunTrigger.Manual, out var id));
+        Assert.Equal(StartOutcome.Started, Start(runner, Tasks.Make(), RunTrigger.Manual, out var id));
         await Finished("t");
 
         var run = Last("t");
@@ -72,7 +85,7 @@ public sealed class TaskRunnerTests : IDisposable
         var runner = Create(executor);
         var def = Tasks.Make(execution: new ExecutionSettings { Retry = new RetryPolicy { MaxAttempts = 3, Delay = TimeSpan.FromMilliseconds(10), BackoffFactor = 2 } });
 
-        runner.TryStart(def, RunTrigger.Schedule, out _);
+        Start(runner, def, RunTrigger.Schedule, out _);
         await Finished("t");
 
         var run = Last("t");
@@ -88,7 +101,7 @@ public sealed class TaskRunnerTests : IDisposable
         var runner = Create(executor);
         var def = Tasks.Make(execution: new ExecutionSettings { Retry = new RetryPolicy { MaxAttempts = 2, Delay = TimeSpan.FromMilliseconds(5) } });
 
-        runner.TryStart(def, RunTrigger.Schedule, out _);
+        Start(runner, def, RunTrigger.Schedule, out _);
         await Finished("t");
 
         var run = Last("t");
@@ -107,7 +120,7 @@ public sealed class TaskRunnerTests : IDisposable
         }));
         var def = Tasks.Make(execution: new ExecutionSettings { Timeout = TimeSpan.FromMilliseconds(50) });
 
-        runner.TryStart(def, RunTrigger.Schedule, out _);
+        Start(runner, def, RunTrigger.Schedule, out _);
         await Finished("t");
 
         Assert.Equal(TaskRunStatus.TimedOut, Last("t").Status);
@@ -130,8 +143,8 @@ public sealed class TaskRunnerTests : IDisposable
             return new ScriptResult("partial");
         }));
 
-        runner.TryStart(Tasks.Make("timeout", execution: new ExecutionSettings { Timeout = TimeSpan.FromMilliseconds(50) }), RunTrigger.Schedule, out _);
-        runner.TryStart(Tasks.Make("cancel"), RunTrigger.Schedule, out var id);
+        Start(runner, Tasks.Make("timeout", execution: new ExecutionSettings { Timeout = TimeSpan.FromMilliseconds(50) }), RunTrigger.Schedule, out _);
+        Start(runner, Tasks.Make("cancel"), RunTrigger.Schedule, out var id);
         await Tasks.WaitFor(() => _store.GetActive("cancel")?.Status == TaskRunStatus.Running);
         runner.Cancel(id);
         await Finished("timeout");
@@ -148,7 +161,7 @@ public sealed class TaskRunnerTests : IDisposable
         var executor = Blocks(out _);
         var runner = Create(executor);
         var def = Tasks.Make(execution: new ExecutionSettings { Retry = new RetryPolicy { MaxAttempts = 5, Delay = TimeSpan.FromMilliseconds(5) } });
-        runner.TryStart(def, RunTrigger.Manual, out var id);
+        Start(runner, def, RunTrigger.Manual, out var id);
         await Tasks.WaitFor(() => _store.GetActive("t")?.Status == TaskRunStatus.Running);
 
         Assert.True(runner.Cancel(id));
@@ -164,11 +177,11 @@ public sealed class TaskRunnerTests : IDisposable
     {
         var runner = Create(Blocks(out var release));
 
-        Assert.Equal(StartOutcome.Started, runner.TryStart(Tasks.Make(), RunTrigger.Schedule, out _));
-        Assert.Equal(StartOutcome.SkippedOverlap, runner.TryStart(Tasks.Make(), RunTrigger.Schedule, out _));
+        Assert.Equal(StartOutcome.Started, Start(runner, Tasks.Make(), RunTrigger.Schedule, out _));
+        Assert.Equal(StartOutcome.SkippedOverlap, Start(runner, Tasks.Make(), RunTrigger.Schedule, out _));
 
-        var overlapping = Tasks.Make(execution: new ExecutionSettings { AllowOverlap = true });
-        Assert.Equal(StartOutcome.Started, runner.TryStart(overlapping, RunTrigger.Schedule, out _));
+        var overlapping = Tasks.Make(execution: new ExecutionSettings { Overlap = OverlapPolicy.Allow });
+        Assert.Equal(StartOutcome.Started, Start(runner, overlapping, RunTrigger.Schedule, out _));
         Assert.Equal(2, _store.GetActive().Count);
 
         release.SetResult();
@@ -181,9 +194,9 @@ public sealed class TaskRunnerTests : IDisposable
         _options.MaxConcurrentRuns = 1;
         var runner = Create(Blocks(out var release));
 
-        runner.TryStart(Tasks.Make("a"), RunTrigger.Schedule, out _);
+        Start(runner, Tasks.Make("a"), RunTrigger.Schedule, out _);
         await Tasks.WaitFor(() => _store.GetActive("a")?.Status == TaskRunStatus.Running);
-        runner.TryStart(Tasks.Make("b"), RunTrigger.Schedule, out _);
+        Start(runner, Tasks.Make("b"), RunTrigger.Schedule, out _);
         await Task.Delay(100);
 
         Assert.Equal(TaskRunStatus.Pending, _store.GetActive("b")!.Status);
@@ -198,7 +211,7 @@ public sealed class TaskRunnerTests : IDisposable
     {
         var runner = Create(new FakeExecutor((_, _) => Task.FromResult(new ScriptResult()), ScriptLanguage.Lua));
 
-        runner.TryStart(Tasks.Make(), RunTrigger.Schedule, out _);
+        Start(runner, Tasks.Make(), RunTrigger.Schedule, out _);
         await Finished("t");
 
         Assert.Equal(TaskRunStatus.Failed, Last("t").Status);
@@ -212,7 +225,7 @@ public sealed class TaskRunnerTests : IDisposable
         var second = Succeeds("second");
         var runner = Create(first, second);
 
-        runner.TryStart(Tasks.Make(), RunTrigger.Schedule, out _);
+        Start(runner, Tasks.Make(), RunTrigger.Schedule, out _);
         await Finished("t");
 
         Assert.Equal("second", Last("t").Output);
@@ -222,12 +235,12 @@ public sealed class TaskRunnerTests : IDisposable
     public async Task Stop_CancelsRunningAndRejectsNewRuns()
     {
         var runner = Create(Blocks(out _));
-        runner.TryStart(Tasks.Make(), RunTrigger.Schedule, out _);
+        Start(runner, Tasks.Make(), RunTrigger.Schedule, out _);
         await Tasks.WaitFor(() => _store.GetActive("t")?.Status == TaskRunStatus.Running);
 
         await runner.StopAsync(CancellationToken.None);
 
         Assert.Equal(TaskRunStatus.Cancelled, Last("t").Status);
-        Assert.Equal(StartOutcome.Stopping, runner.TryStart(Tasks.Make("x"), RunTrigger.Schedule, out _));
+        Assert.Equal(StartOutcome.Stopping, Start(runner, Tasks.Make("x"), RunTrigger.Schedule, out _));
     }
 }

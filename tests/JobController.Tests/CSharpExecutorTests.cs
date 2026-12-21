@@ -8,9 +8,9 @@ namespace JobController.Tests;
 public sealed class CSharpExecutorTests : IDisposable
 {
     private readonly ScriptHarness _h = new();
-    private readonly CSharpScriptExecutor _executor;
+    private readonly CSharpInProcessExecutor _executor;
 
-    public CSharpExecutorTests() => _executor = new CSharpScriptExecutor(_h.Logs);
+    public CSharpExecutorTests() => _executor = new CSharpInProcessExecutor(_h.Logs);
 
     public void Dispose() => _h.Dispose();
 

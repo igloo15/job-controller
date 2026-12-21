@@ -62,7 +62,12 @@ The first sync happens in the background when the host starts, so a slow clone n
 
 ## Execution rules
 
-- **Overlap:** by default a firing is skipped (and logged) when the previous run of the same task is still active (`execution.allowOverlap`). A manual trigger in that situation is rejected with an exception.
+- **Overlap:** `execution.overlap` decides what happens when a task fires while a previous run is active: `skip` (default; logged and counted in `jobcontroller.firings.skipped`), `allow`, `queue` (one waiter) or `replace` (cancel the active run). A manual trigger that is skipped is rejected with an exception.
+- **Snapshots:** tasks never execute from the live git working tree. Every task folder is copied to `<StatePath>/snapshots/<folder>/<hash>/` (the hash covers all files in the folder; the last five are kept) and runs from there. A `git reset` during a run cannot change a running script, the last-good version is a complete folder (old YAML *and* old script), and after a restart with git unreachable the tasks are restored from snapshots.
+- **Secrets and logs:** secrets named in `secrets:` are resolved per run through `ISecretProvider` (default: the `JobController:Secrets` configuration section only) and masked as `***` in logs, output and errors. Each run's log lines go to a bounded buffer (most recent `History.MaxLogLinesPerRun`, with a dropped-lines marker) and are stored with the run.
+- **History and pause state:** completed runs, their logs and paused tasks are stored through `IRunHistoryStore` (default EF Core + SQLite at `<StatePath>/jobcontroller.db`; `History.Mode = Memory` disables persistence). On startup recent runs are loaded back; old runs are purged by `RetainFor` / `MaxRunsPerTask`. Pausing a task stops its schedule but leaves manual triggers working, and survives restarts.
+- **Observability:** `IRunListener` (started, completed, slow, sync failed; each call time-limited) and a `Meter` and `ActivitySource` named `JobController` (`jobcontroller.runs`, `.run.duration`, `.runs.active`, `.runs.slow`, `.runs.retries`, `.firings.skipped`, `.syncs`, `.sync.age`). Subscribe with `AddMeter("JobController")` / `AddSource("JobController")`.
+- **Push-triggered sync:** `MapJobControllerWebhook()` maps an authenticated endpoint that calls `RequestRefresh()`; requests coalesce into one sync.
 - **Concurrency:** a global semaphore bounds simultaneous runs (`MaxConcurrentRuns`). Runs waiting for a slot show as `Pending`.
 - **Timeout/cancel:** every run gets a `CancellationToken` linked to `execution.timeout` and `IJobController.Cancel`. In-process executors cancel cooperatively (Jint and MoonSharp are interrupted by constraint/hook, Roslyn scripts receive the token); the Python and TypeScript executors kill the process tree.
 - **Retry:** `execution.retry` re-runs a failed or timed-out attempt with optional exponential backoff. All attempts belong to one run (same run id, `Attempt` counts up). A cancelled run is never retried.
@@ -75,4 +80,4 @@ The first sync happens in the background when the host starts, so a slow clone n
 
 ## Isolation caveat
 
-In-process executors (C#, JavaScript, Lua) run inside the host process. C# scripts in particular have full access to the host. The tasks repository must therefore be treated as **trusted code**. See [scripting.md](scripting.md#security).
+In-process executors (C#, JavaScript, Lua) run inside the host process. C# scripts in particular have full access to the host. Set `CSharp:Isolation = Process` to run C# tasks in a separate `JobController.ScriptHost` worker process instead (killed on cancel; shipped next to the library in a `scripthost` folder). The tasks repository must therefore be treated as **trusted code**. See [scripting.md](scripting.md#security).

@@ -79,3 +79,10 @@ dotnet run --project samples/JobController.Sample
 Opens on <http://localhost:5080>. With no repository configured, the sample builds a throw-away local git repository from the example tasks, so it works with zero setup. Python and TypeScript tasks need `python3` and `node` (22.18+) on your PATH; without them those runs fail with an error that names the setting to change, and the other languages are unaffected.
 
 To use your own repository set `JobController:Repository:Url` (and `Branch`, `Credentials`) in `appsettings.json`, user-secrets or environment variables.
+
+## New in the sample
+
+- Dashboard: **Pause / Resume** per task and a **Logs** button per run (`/api/runs/{id}/logs`).
+- `secret-demo` task: reads `DEMO_TOKEN` (set in `docker-compose.yml`) and shows it masked as `***` in the run log.
+- Push webhook at `POST /hooks/git`, mapped when `JobController__Webhook__Secret` is set (compose sets a dev value; GitLab-style `X-Gitlab-Token` works with `curl`).
+- `ConsoleRunListener` is an example `IRunListener`; run history, logs and pause state persist in SQLite under `/data/state`.

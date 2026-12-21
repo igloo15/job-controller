@@ -15,10 +15,10 @@ public sealed class QuartzIntegrationTests
         public ValueTask Execute(IJobExecutionContext context, CancellationToken cancellationToken) => ValueTask.CompletedTask;
     }
 
-    private sealed class FakeSource : ITaskRepositorySource
+    private sealed class FakeSource(string root) : ITaskRepositorySource
     {
         public Task<RepositorySnapshot> SyncAsync(CancellationToken cancellationToken)
-            => Task.FromResult(new RepositorySnapshot("/repo", Guid.NewGuid().ToString("N"), true));
+            => Task.FromResult(new RepositorySnapshot(root, Guid.NewGuid().ToString("N"), true));
     }
 
     private sealed class FakeLoader : ITaskDefinitionLoader
@@ -26,13 +26,24 @@ public sealed class QuartzIntegrationTests
         public List<TaskDefinition> Tasks { get; } = [];
 
         public Task<TaskLoadResult> LoadAsync(RepositorySnapshot snapshot, CancellationToken cancellationToken)
-            => Task.FromResult(new TaskLoadResult([.. Tasks], new Dictionary<string, IReadOnlyList<string>>()));
+        {
+            // Tasks execute from snapshots of real folders, so give every fake task one.
+            foreach (var def in Tasks)
+            {
+                var dir = Path.Combine(snapshot.RootPath, def.Path);
+                Directory.CreateDirectory(dir);
+                File.WriteAllText(Path.Combine(dir, "main.py"), def.ContentHash ?? "");
+            }
+
+            return Task.FromResult(new TaskLoadResult([.. Tasks], new Dictionary<string, IReadOnlyList<string>>()));
+        }
     }
 
     private static readonly TaskSchedule EverySecond = new() { Interval = TimeSpan.FromSeconds(1) };
 
     private static async Task<(IHost Host, FakeLoader Loader, FakeExecutor Executor)> StartAsync(bool withQuartz = true)
     {
+        var temp = Path.Combine(Path.GetTempPath(), "jc-tests", Guid.NewGuid().ToString("N"));
         var loader = new FakeLoader();
         var executor = new FakeExecutor((_, _) => Task.FromResult(new ScriptResult("ran")));
 
@@ -43,12 +54,13 @@ public sealed class QuartzIntegrationTests
             builder.Services.AddQuartzHostedService();
         }
 
-        builder.Services.AddSingleton<ITaskRepositorySource, FakeSource>();
+        builder.Services.AddSingleton<ITaskRepositorySource>(new FakeSource(Path.Combine(temp, "repo")));
         builder.Services.AddSingleton<ITaskDefinitionLoader>(loader);
         builder.Services.AddJobController(o =>
         {
             o.Repository.Url = "https://example.com/tasks.git";
             o.SyncInterval = TimeSpan.Zero; // tests drive sync through RefreshAsync
+            o.StatePath = Path.Combine(temp, "state");
         });
         builder.Services.AddSingleton<IScriptExecutor>(executor); // registered after the defaults, so it wins for Python
 
@@ -151,5 +163,26 @@ public sealed class QuartzIntegrationTests
         Assert.Contains("AddQuartz", jobs.GetSyncStatus().LastError);
         Assert.Null(jobs.GetSyncStatus().LastSuccess);
         await host.StopAsync();
+    }
+
+    [Fact]
+    public async Task Soak_ManyFastTasks_FinishCleanly_WithNoLeakedActiveRuns()
+    {
+        var (host, loader, executor) = await StartAsync();
+        using var _ = host;
+        var jobs = host.Services.GetRequiredService<IJobController>();
+        for (var i = 0; i < 40; i++)
+        {
+            loader.Tasks.Add(Tasks.Make($"soak-{i}", schedule: EverySecond));
+        }
+
+        await jobs.RefreshAsync();
+        await Task.Delay(3500);
+        await host.StopAsync();
+
+        Assert.Empty(jobs.GetRunningTasks());
+        Assert.True(executor.Calls >= 40, $"expected at least one firing per task, got {executor.Calls}");
+        Assert.All(Enumerable.Range(0, 40), i => Assert.NotEmpty(jobs.GetHistory($"soak-{i}")));
+        Assert.All(Enumerable.Range(0, 40).SelectMany(i => jobs.GetHistory($"soak-{i}")), r => Assert.Equal(TaskRunStatus.Succeeded, r.Status));
     }
 }

@@ -24,8 +24,8 @@ internal abstract class ProcessScriptExecutor(ILoggerFactory loggers) : IScriptE
     /// <summary>Name used in error messages, e.g. "Python".</summary>
     protected abstract string Runtime { get; }
 
-    /// <summary>Embedded bootstrap resource, e.g. <c>bootstrap.py</c>.</summary>
-    protected abstract string ShimName { get; }
+    /// <summary>The file passed to the interpreter after <see cref="LeadingArguments"/>: a bootstrap shim or a worker assembly.</summary>
+    protected abstract string EntryPoint { get; }
 
     /// <summary>Name of the option that selects the interpreter, shown when it cannot be started.</summary>
     protected abstract string ExecutableOption { get; }
@@ -53,7 +53,7 @@ internal abstract class ProcessScriptExecutor(ILoggerFactory loggers) : IScriptE
             StandardOutputEncoding = Encoding.UTF8,
             StandardErrorEncoding = Encoding.UTF8,
         };
-        foreach (var arg in LeadingArguments.Append(ShimStore.GetPath(ShimName)))
+        foreach (var arg in LeadingArguments.Append(EntryPoint))
         {
             startInfo.ArgumentList.Add(arg);
         }
@@ -203,7 +203,7 @@ internal abstract class ProcessScriptExecutor(ILoggerFactory loggers) : IScriptE
     }
 
     /// <summary>Extracts the embedded bootstrap scripts to disk once per process (interpreters need a real file).</summary>
-    private static class ShimStore
+    internal static class ShimStore
     {
         private static readonly Dictionary<string, string> Paths = [];
 

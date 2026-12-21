@@ -8,6 +8,7 @@ WORKDIR /src
 # Restore first, in its own layer, so dependency downloads are cached.
 COPY .editorconfig Directory.Build.props Directory.Packages.props global.json README.md ./
 COPY src/JobController/JobController.csproj src/JobController/
+COPY src/JobController.ScriptHost/JobController.ScriptHost.csproj src/JobController.ScriptHost/
 COPY samples/JobController.Sample/JobController.Sample.csproj samples/JobController.Sample/
 COPY docs/schemas/ docs/schemas/
 RUN dotnet restore samples/JobController.Sample/JobController.Sample.csproj
@@ -35,6 +36,7 @@ RUN mkdir /data && chown app:app /data
 USER app
 
 ENV ASPNETCORE_HTTP_PORTS=8080 \
-    JobController__LocalPath=/data/clone
+    JobController__LocalPath=/data/clone \
+    JobController__StatePath=/data/state
 EXPOSE 8080
 ENTRYPOINT ["dotnet", "JobController.Sample.dll"]

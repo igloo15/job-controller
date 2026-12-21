@@ -33,6 +33,7 @@ def run():
     ctx.attempt = payload["attempt"]
     ctx.trigger = payload["trigger"]
     ctx.parameters = payload["parameters"] or {}
+    ctx.secrets = payload.get("secrets") or {}
     ctx.log = Log()
 
     script = payload["script"]

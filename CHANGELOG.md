@@ -4,7 +4,21 @@ All notable changes are documented here. Format based on [Keep a Changelog](http
 
 ## [Unreleased]
 
+### Changed
+- **Breaking:** `execution.allowOverlap` is replaced by `execution.overlap: skip | allow | queue | replace` (default `skip`).
+- Tasks run from immutable snapshots of their folder (hash covers every file), so the last-good fallback is complete and survives restarts, and a git reset cannot change a running script.
+
 ### Added
+- `AddJobControllerHistory<TDbContext>()` and `ModelBuilder.ApplyJobControllerModel()`: store run history in the host's own EF Core database (host owns the migration; the library uses `IDbContextFactory<TDbContext>`). The default private SQLite store is unchanged, but its tables are now named `JobController_*`.
+- Persistent run history, run logs and pause state (EF Core + SQLite, `History.*`, `StatePath`); `IRunHistoryStore` to replace it.
+- Per-run log capture with a bounded buffer: `GetRunLogsAsync`, `GetRun`.
+- Task secrets: `secrets:` in `task.yaml`, `ctx.secrets`, `ISecretProvider` (default: `JobController:Secrets`), masking in logs/output/errors.
+- Task controls: `PauseAsync`/`ResumeAsync` (persisted), overlap policies, `execution.warnAfter`.
+- Observability: `IRunListener`, `Meter` and `ActivitySource` named `JobController`.
+- Push-triggered sync: `MapJobControllerWebhook` (GitHub HMAC / GitLab token) and `RequestRefresh()`.
+- Out-of-process C# execution (`CSharp:Isolation = Process`) via `JobController.ScriptHost`.
+- `jobcontroller` CLI tool (`validate`, `list`; text/json/github output) and `TaskRepositoryValidator` API for CI.
+- Tests: persistence, overlap policies, secrets, webhook, validator, snapshots, a soak test and an out-of-process C# test.
 - Project scaffolding: solution, `JobController` library (`net10.0`), xUnit v3 test project, central package management.
 - Public API surface: `IJobController`, `ITaskRepositorySource`, `ITaskDefinitionLoader`, `IScriptExecutor`, models and `JobControllerOptions`.
 - `AddJobController` DI extensions with options validation.

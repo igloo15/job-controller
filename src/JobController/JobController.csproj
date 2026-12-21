@@ -5,7 +5,8 @@
     <RootNamespace>JobController</RootNamespace>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <!-- TODO: remove once the public surface is fully documented -->
-    <NoWarn>$(NoWarn);CS1591</NoWarn>
+    <!-- NU5100: the worker ships as content (it is run, not referenced) -->
+    <NoWarn>$(NoWarn);CS1591;NU5100</NoWarn>
 
     <!-- NuGet package metadata -->
     <PackageId>JobController</PackageId>
@@ -28,8 +29,29 @@
     <PackageReference Include="JsonSchema.Net" />
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp.Scripting" />
     <PackageReference Include="Jint" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" />
     <PackageReference Include="MoonSharp" />
   </ItemGroup>
+
+  <!-- The out-of-process C# worker. It is built before this project and copied into a scripthost folder next to the
+       application (and into the NuGet package as content that flows to the consumer's output). -->
+  <ItemGroup>
+    <ProjectReference Include="../JobController.ScriptHost/JobController.ScriptHost.csproj"
+                      ReferenceOutputAssembly="false" SkipGetTargetFrameworkProperties="true" />
+  </ItemGroup>
+
+  <Target Name="IncludeScriptHost" BeforeTargets="AssignTargetPaths;_GetPackageFiles" DependsOnTargets="ResolveProjectReferences">
+    <ItemGroup>
+      <_ScriptHostFile Include="../JobController.ScriptHost/bin/$(Configuration)/$(TargetFramework)/**"
+                       Exclude="**/*.pdb;**/*.xml;**/ref/**;**/*.resources.dll" />
+      <Content Include="@(_ScriptHostFile)"
+               Link="scripthost/%(RecursiveDir)%(Filename)%(Extension)"
+               CopyToOutputDirectory="PreserveNewest"
+               Pack="true"
+               PackagePath="contentFiles/any/net10.0/scripthost/"
+               PackageCopyToOutput="true" PackageFlatten="false" />
+    </ItemGroup>
+  </Target>
 
   <ItemGroup>
     <None Include="../../README.md" Pack="true" PackagePath="/" />

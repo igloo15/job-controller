@@ -80,10 +80,15 @@
           "pattern": "^P(?!$)(\\d+D)?(T(?=\\d)(\\d+H)?(\\d+M)?(\\d+S)?)?$",
           "default": "PT5M"
         },
-        "allowOverlap": {
-          "description": "Start a new run even if the previous one is still active. When false the overlapping firing is skipped.",
-          "type": "boolean",
-          "default": false
+        "overlap": {
+          "description": "What to do when the task fires while a run is still active: 'skip' drops the firing, 'allow' runs concurrently, 'queue' runs once after the active run (at most one waits), 'replace' cancels the active run and starts the new one.",
+          "enum": ["skip", "allow", "queue", "replace"],
+          "default": "skip"
+        },
+        "warnAfter": {
+          "description": "ISO 8601 duration after which a run is reported as slow (event and metric) without being stopped. Must be shorter than 'timeout'.",
+          "type": "string",
+          "pattern": "^P(?!$)(\\d+D)?(T(?=\\d)(\\d+H)?(\\d+M)?(\\d+S)?)?$"
         },
         "retry": {
           "type": "object",
@@ -95,6 +100,12 @@
           }
         }
       }
+    },
+    "secrets": {
+      "description": "Names of secrets the script needs. Each is resolved from the host's JobController:Secrets configuration section and passed as ctx.secrets.<NAME>. A run fails if a listed secret is not configured.",
+      "type": "array",
+      "items": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,63}$" },
+      "uniqueItems": true
     },
     "parameters": {
       "description": "Static key/value input passed to the script as ctx.parameters.",

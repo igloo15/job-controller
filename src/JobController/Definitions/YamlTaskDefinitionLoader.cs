@@ -10,6 +10,7 @@ using JobController.Options;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Quartz;
+using OverlapPolicy = JobController.Models.OverlapPolicy;
 using RetryPolicy = JobController.Models.RetryPolicy;
 using YamlDotNet.Core;
 using YamlDotNet.RepresentationModel;
@@ -68,7 +69,8 @@ internal sealed partial class YamlTaskDefinitionLoader : ITaskDefinitionLoader
             }
 
             var problems = new List<string>();
-            var task = await TryLoadTaskAsync(dir, folder, snapshot, problems, cancellationToken).ConfigureAwait(false);
+            var relative = Path.GetRelativePath(snapshot.RootPath, dir).Replace('\\', '/');
+            var task = await TryLoadTaskAsync(dir, folder, relative, snapshot.Revision, problems, cancellationToken).ConfigureAwait(false);
 
             if (task is not null && seenIds.TryGetValue(task.Id, out var other))
             {
@@ -91,8 +93,16 @@ internal sealed partial class YamlTaskDefinitionLoader : ITaskDefinitionLoader
         return new TaskLoadResult(tasks, errors);
     }
 
+    /// <summary>
+    /// Loads one task folder. Used for the repository scan and to restore a task from a saved snapshot.
+    /// Returns <c>null</c> and fills <paramref name="problems"/> when the folder is invalid.
+    /// </summary>
+    internal static Task<TaskDefinition?> LoadFolderAsync(
+        string dir, string folderName, string repositoryRelativePath, string? revision, List<string> problems, CancellationToken ct)
+        => TryLoadTaskAsync(dir, folderName, repositoryRelativePath, revision, problems, ct);
+
     private static async Task<TaskDefinition?> TryLoadTaskAsync(
-        string dir, string folder, RepositorySnapshot snapshot, List<string> problems, CancellationToken ct)
+        string dir, string folder, string repositoryRelativePath, string? revision, List<string> problems, CancellationToken ct)
     {
         var yamlPath = Path.Combine(dir, TaskFileName);
         if (!File.Exists(yamlPath))
@@ -135,11 +145,25 @@ internal sealed partial class YamlTaskDefinitionLoader : ITaskDefinitionLoader
             return null;
         }
 
-        var scriptBytes = await File.ReadAllBytesAsync(Path.Combine(dir, script.File), ct).ConfigureAwait(false);
+        string hash;
+        try
+        {
+            hash = await HashFolderAsync(dir, ct).ConfigureAwait(false);
+        }
+        catch (InvalidDataException ex)
+        {
+            problems.Add(ex.Message);
+            return null;
+        }
 
         if (execution.Timeout <= TimeSpan.Zero)
         {
             problems.Add("execution.timeout must be greater than zero.");
+        }
+
+        if (execution.WarnAfter is { } warn && (warn <= TimeSpan.Zero || warn >= execution.Timeout))
+        {
+            problems.Add("execution.warnAfter must be greater than zero and shorter than execution.timeout.");
         }
 
         if (execution.Retry.Delay < TimeSpan.Zero)
@@ -159,13 +183,14 @@ internal sealed partial class YamlTaskDefinitionLoader : ITaskDefinitionLoader
             Description = json["description"]?.GetValue<string>(),
             Enabled = json["enabled"]?.GetValue<bool>() ?? true,
             Tags = json["tags"] is JsonArray tags ? [.. tags.Select(t => t!.GetValue<string>())] : [],
+            Secrets = json["secrets"] is JsonArray secrets ? [.. secrets.Select(t => t!.GetValue<string>())] : [],
             Schedule = schedule,
             Script = script,
             Execution = execution,
             Parameters = json["parameters"] is JsonObject p ? (IReadOnlyDictionary<string, object?>)ToClr(p)! : new Dictionary<string, object?>(),
-            Path = Path.GetRelativePath(snapshot.RootPath, dir).Replace('\\', '/'),
-            Revision = snapshot.Revision,
-            ContentHash = Hash(yamlBytes, scriptBytes),
+            Path = repositoryRelativePath,
+            Revision = revision,
+            ContentHash = hash,
         };
     }
 
@@ -335,7 +360,14 @@ internal sealed partial class YamlTaskDefinitionLoader : ITaskDefinitionLoader
         return new ExecutionSettings
         {
             Timeout = e["timeout"] is { } t ? ParseDuration(t.GetValue<string>(), "execution.timeout", problems) ?? defaults.Timeout : defaults.Timeout,
-            AllowOverlap = e["allowOverlap"]?.GetValue<bool>() ?? defaults.AllowOverlap,
+            Overlap = e["overlap"]?.GetValue<string>() switch
+            {
+                "allow" => OverlapPolicy.Allow,
+                "queue" => OverlapPolicy.Queue,
+                "replace" => OverlapPolicy.Replace,
+                _ => OverlapPolicy.Skip,
+            },
+            WarnAfter = e["warnAfter"] is { } w ? ParseDuration(w.GetValue<string>(), "execution.warnAfter", problems) : null,
             Retry = retry,
         };
     }
@@ -387,12 +419,31 @@ internal sealed partial class YamlTaskDefinitionLoader : ITaskDefinitionLoader
         _ => null,
     };
 
-    private static string Hash(byte[] yaml, byte[] script)
+    private const long MaxFolderBytes = 64L * 1024 * 1024;
+
+    /// <summary>Hashes every file (relative path and bytes, in a stable order) so a change to any file in the folder counts as a change to the task.</summary>
+    private static async Task<string> HashFolderAsync(string dir, CancellationToken ct)
     {
         using var sha = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-        sha.AppendData(yaml);
-        sha.AppendData([0]);
-        sha.AppendData(script);
+        var total = 0L;
+        var files = Directory.EnumerateFiles(dir, "*", SearchOption.AllDirectories)
+            .Select(f => (Full: f, Relative: Path.GetRelativePath(dir, f).Replace('\\', '/')))
+            .OrderBy(f => f.Relative, StringComparer.Ordinal);
+
+        foreach (var (full, relative) in files)
+        {
+            total += new FileInfo(full).Length;
+            if (total > MaxFolderBytes)
+            {
+                throw new InvalidDataException($"The task folder is larger than {MaxFolderBytes / (1024 * 1024)} MB.");
+            }
+
+            sha.AppendData(System.Text.Encoding.UTF8.GetBytes(relative));
+            sha.AppendData([0]);
+            sha.AppendData(await File.ReadAllBytesAsync(full, ct).ConfigureAwait(false));
+            sha.AppendData([0]);
+        }
+
         return Convert.ToHexString(sha.GetHashAndReset());
     }
 

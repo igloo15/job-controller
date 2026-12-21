@@ -60,6 +60,7 @@ public sealed class EndToEndTests : IDisposable
         }
 
         var builder = Host.CreateApplicationBuilder();
+        builder.Configuration["JobController:Secrets:DEMO_TOKEN"] = "abc12345-secret";
         builder.Services.AddQuartz();
         builder.Services.AddQuartzHostedService();
         builder.Services.AddJobController(o =>
@@ -67,6 +68,7 @@ public sealed class EndToEndTests : IDisposable
             o.Repository.Url = origin;
             o.Repository.Branch = branch;
             o.LocalPath = _temp.Combine("clone");
+            o.StatePath = _temp.Combine("state");
             o.SyncInterval = TimeSpan.Zero;
         });
         using var host = builder.Build();
@@ -75,17 +77,17 @@ public sealed class EndToEndTests : IDisposable
 
         await jobs.RefreshAsync();
 
-        Assert.Equal(["cache-warmer", "heartbeat", "nightly-cleanup", "report-builder", "sync-prices"], jobs.GetTasks().Select(t => t.Id));
+        Assert.Equal(["cache-warmer", "heartbeat", "nightly-cleanup", "report-builder", "secret-demo", "sync-prices"], jobs.GetTasks().Select(t => t.Id));
         Assert.All(jobs.GetStatuses(), s => Assert.Empty(s.ValidationErrors));
 
         // sync-prices has runOnStartup, so it is already running; let it finish before triggering anything.
-        await Tasks.WaitFor(() => jobs.GetHistory("sync-prices").Count == 1, 20_000);
+        await Tasks.WaitFor(() => jobs.GetHistory("sync-prices").Count == 1 && jobs.GetHistory("secret-demo").Count == 1, 20_000);
         foreach (var id in new[] { "nightly-cleanup", "heartbeat", "report-builder", "cache-warmer" })
         {
             await jobs.TriggerAsync(id);
         }
 
-        foreach (var id in new[] { "nightly-cleanup", "heartbeat", "report-builder", "cache-warmer", "sync-prices" })
+        foreach (var id in new[] { "nightly-cleanup", "heartbeat", "report-builder", "cache-warmer", "sync-prices", "secret-demo" })
         {
             await Tasks.WaitFor(() => jobs.GetHistory(id).Any(r => r.Status == TaskRunStatus.Succeeded || r.Status == TaskRunStatus.Failed), 20_000);
             var run = jobs.GetHistory(id).First(r => r.Status is TaskRunStatus.Succeeded or TaskRunStatus.Failed);
@@ -97,6 +99,12 @@ public sealed class EndToEndTests : IDisposable
         Assert.Equal("""{"built":true}""", jobs.GetHistory("report-builder")[0].Output);
         Assert.Equal("""{"warmed":["eu","us","apac"]}""", jobs.GetHistory("cache-warmer")[0].Output);
         Assert.Equal(RunTrigger.Startup, jobs.GetHistory("sync-prices")[0].Trigger);
+
+        // The secret reached the script (its length is reported) but never appears in the logs.
+        Assert.Equal("""{"tokenLength":15}""", jobs.GetHistory("secret-demo")[0].Output);
+        var secretLogs = await jobs.GetRunLogsAsync(jobs.GetHistory("secret-demo")[0].RunId);
+        Assert.NotEmpty(secretLogs);
+        Assert.DoesNotContain(secretLogs, l => l.Message.Contains("abc12345", StringComparison.Ordinal));
         Assert.Contains("ok", jobs.GetHistory("heartbeat")[0].Output!.Replace("\"", ""));
 
         await host.StopAsync();

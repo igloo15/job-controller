@@ -10,7 +10,9 @@ namespace JobController.Scheduling;
 /// <param name="ScheduleBase">Anchor passed to <see cref="TriggerFactory.Build"/>; kept stable across reloads of an unchanged task.</param>
 /// <param name="Preview">Null for disabled tasks.</param>
 /// <param name="Errors">Why the newest version of this task's folder was rejected while this older version keeps running.</param>
-internal sealed record TaskEntry(TaskDefinition Definition, DateTimeOffset ScheduleBase, ITrigger? Preview, IReadOnlyList<string> Errors);
+/// <param name="Directory">Absolute path of the immutable snapshot the task executes from (never the live git working tree).</param>
+internal sealed record TaskEntry(
+    TaskDefinition Definition, DateTimeOffset ScheduleBase, ITrigger? Preview, IReadOnlyList<string> Errors, string Directory);
 
 internal sealed record RegistryDiff(IReadOnlyList<TaskEntry> Added, IReadOnlyList<TaskEntry> Changed, IReadOnlyList<string> Removed)
 {
@@ -45,7 +47,10 @@ internal sealed class TaskRegistry(TimeProvider time)
     /// Replaces the task set with a freshly loaded one and reports what changed.
     /// A task whose folder became invalid keeps running at its last good version; a repository-level failure changes nothing.
     /// </summary>
-    public RegistryDiff Apply(RepositorySnapshot snapshot, TaskLoadResult load)
+    /// <param name="snapshot">The checked-out repository the tasks were loaded from.</param>
+    /// <param name="load">The result of loading it.</param>
+    /// <param name="materialize">Copies a new or changed task into the snapshot store and returns the snapshot directory.</param>
+    public RegistryDiff Apply(RepositorySnapshot snapshot, TaskLoadResult load, Func<TaskDefinition, string> materialize)
     {
         var previous = _state;
         if (load.Errors.ContainsKey(YamlTaskDefinitionLoader.RepositoryErrorKey))
@@ -62,7 +67,7 @@ internal sealed class TaskRegistry(TimeProvider time)
         {
             if (!previous.Tasks.TryGetValue(def.Id, out var old))
             {
-                var entry = Create(def, now);
+                var entry = Create(def, now, materialize(def));
                 next[def.Id] = entry;
                 added.Add(entry);
             }
@@ -73,7 +78,7 @@ internal sealed class TaskRegistry(TimeProvider time)
             }
             else
             {
-                var entry = Create(def, now);
+                var entry = Create(def, now, materialize(def));
                 next[def.Id] = entry;
                 changed.Add(entry);
             }
@@ -99,13 +104,26 @@ internal sealed class TaskRegistry(TimeProvider time)
         return new RegistryDiff(added, changed, removed);
     }
 
-    public IReadOnlyList<ScheduledOccurrence> GetSchedule(DateTimeOffset start, DateTimeOffset end, int max)
+    /// <summary>Adds previously saved versions of tasks (restored from snapshots after a restart) so a broken newest commit has something to fall back on.</summary>
+    public void Seed(IEnumerable<TaskEntry> entries)
+    {
+        var state = _state;
+        var tasks = new Dictionary<string, TaskEntry>(state.Tasks, StringComparer.Ordinal);
+        foreach (var entry in entries)
+        {
+            tasks.TryAdd(entry.Definition.Id, entry);
+        }
+
+        _state = state with { Tasks = tasks };
+    }
+
+    public IReadOnlyList<ScheduledOccurrence> GetSchedule(DateTimeOffset start, DateTimeOffset end, int max, Func<string, bool>? include = null)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(max);
         var result = new List<ScheduledOccurrence>();
         foreach (var entry in _state.Tasks.Values)
         {
-            if (entry.Preview is null)
+            if (entry.Preview is null || include?.Invoke(entry.Definition.Id) == false)
             {
                 continue;
             }
@@ -130,6 +148,9 @@ internal sealed class TaskRegistry(TimeProvider time)
 
     public DateTimeOffset? NextFireTime(TaskEntry entry) => entry.Preview?.GetFireTimeAfter(time.GetUtcNow());
 
-    private static TaskEntry Create(TaskDefinition def, DateTimeOffset scheduleBase)
-        => new(def, scheduleBase, def.Enabled ? TriggerFactory.Build(def, scheduleBase) : null, []);
+    /// <summary>Builds an entry for a definition restored from a snapshot directory.</summary>
+    public TaskEntry CreateEntry(TaskDefinition def, string directory) => Create(def, time.GetUtcNow(), directory);
+
+    private static TaskEntry Create(TaskDefinition def, DateTimeOffset scheduleBase, string directory)
+        => new(def, scheduleBase, def.Enabled ? TriggerFactory.Build(def, scheduleBase) : null, [], directory);
 }
