@@ -66,4 +66,33 @@ public sealed class SqliteHistoryTests : IDisposable
         Assert.Equal(3, runs.Count);
         Assert.DoesNotContain(runs, r => r.RunId == old.RunId);
     }
+
+    [Fact]
+    public async Task DatabaseWithLegacyTableNames_IsUpgradedInPlace_KeepingHistory()
+    {
+        var run = Run("a");
+        using (var s = Open())
+        {
+            await s.InitializeAsync(default);
+            await s.SaveRunAsync(run, [new RunLogEntry(DateTimeOffset.UtcNow, LogLevel.Information, "kept", 1)], default);
+        }
+
+        Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+        var db = Path.Combine(_dir.Path, "jobcontroller.db");
+        using (var c = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={db}"))
+        {
+            c.Open();
+            using var cmd = c.CreateCommand();
+            cmd.CommandText = "ALTER TABLE JobController_Runs RENAME TO Runs; ALTER TABLE JobController_RunLogs RENAME TO RunLogs; ALTER TABLE JobController_PausedTasks RENAME TO PausedTasks;";
+            cmd.ExecuteNonQuery();
+        }
+
+        Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+        using var again = Open();
+        await again.InitializeAsync(default);
+
+        Assert.Equal(run.RunId, Assert.Single(await again.LoadRecentRunsAsync(10, default)).RunId);
+        Assert.Equal("kept", Assert.Single(await again.GetRunLogsAsync(run.RunId, default)).Message);
+        await again.SaveRunAsync(Run("b"), [], default); // writes work too
+    }
 }

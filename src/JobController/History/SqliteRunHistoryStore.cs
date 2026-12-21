@@ -45,10 +45,43 @@ internal sealed partial class SqliteRunHistoryStore : EfRunHistoryStore, IDispos
     {
         Directory.CreateDirectory(Path.GetDirectoryName(_databasePath)!);
         await using var db = Create();
+        await UpgradeLegacyTableNamesAsync(db, cancellationToken).ConfigureAwait(false);
         await db.Database.EnsureCreatedAsync(cancellationToken).ConfigureAwait(false);
+        await VerifyTablesAsync(db, cancellationToken).ConfigureAwait(false);
         await db.Database.ExecuteSqlRawAsync("PRAGMA journal_mode=WAL;", cancellationToken).ConfigureAwait(false);
         LogOpened(_logger, _databasePath);
     }
+
+    // Early builds named the tables Runs/RunLogs/PausedTasks. EnsureCreated does nothing for a database that already has tables, so
+    // rename them (keeping the history) before it runs.
+    private static async Task UpgradeLegacyTableNamesAsync(DbContext db, CancellationToken ct)
+    {
+        foreach (var (legacy, current) in new[] { ("Runs", "JobController_Runs"), ("RunLogs", "JobController_RunLogs"), ("PausedTasks", "JobController_PausedTasks") })
+        {
+            if (await TableExistsAsync(db, legacy, ct).ConfigureAwait(false) && !await TableExistsAsync(db, current, ct).ConfigureAwait(false))
+            {
+#pragma warning disable EF1002 // fixed identifiers from the list above, never user input
+                await db.Database.ExecuteSqlRawAsync($"ALTER TABLE \"{legacy}\" RENAME TO \"{current}\"", ct).ConfigureAwait(false);
+#pragma warning restore EF1002
+            }
+        }
+    }
+
+    private static async Task VerifyTablesAsync(DbContext db, CancellationToken ct)
+    {
+        foreach (var table in new[] { "JobController_Runs", "JobController_RunLogs", "JobController_PausedTasks" })
+        {
+            if (!await TableExistsAsync(db, table, ct).ConfigureAwait(false))
+            {
+                throw new InvalidOperationException(
+                    $"The run history database is missing the table '{table}' and cannot be repaired automatically. Delete jobcontroller.db in the state path to start fresh.");
+            }
+        }
+    }
+
+    private static async Task<bool> TableExistsAsync(DbContext db, string name, CancellationToken ct)
+        => await db.Database.SqlQuery<int>($"SELECT COUNT(*) AS Value FROM sqlite_master WHERE type = 'table' AND name = {name}")
+            .SingleAsync(ct).ConfigureAwait(false) > 0;
 
     public void Dispose() => SqliteConnection.ClearAllPools();
 

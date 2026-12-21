@@ -47,7 +47,7 @@
     <div class="card"><h2>Upcoming (next 24 h)</h2><div id="schedule"></div></div>
   </div>
 
-  <div class="card" id="historyCard" hidden><h2 id="historyTitle">History</h2><div id="history"></div><pre id="logs" class="muted"></pre></div>
+  <div class="card" id="historyCard" hidden><h2 id="historyTitle">History</h2><div id="history"></div><div id="runLogsBox" hidden><h2 id="runLogsTitle" style="margin-top:14px">Run logs</h2><pre id="runLogs"></pre></div></div>
 </main>
 <script>
 const $ = (id) => document.getElementById(id);
@@ -71,7 +71,17 @@ async function post(url) {
 window.trigger = (id) => post(`/api/tasks/${encodeURIComponent(id)}/trigger`);
 window.pause = (id) => post(`/api/tasks/${encodeURIComponent(id)}/pause`);
 window.resume = (id) => post(`/api/tasks/${encodeURIComponent(id)}/resume`);
-window.logs = async (runId) => { const l = await get(`/api/runs/${runId}/logs`); $('logs').textContent = l.map((e) => `${e.time} [${e.level}] ${e.message}`).join('\n') || '(no log lines)'; };
+window.showLogs = async (runId) => {
+  const box = $('runLogsBox'), out = $('runLogs');
+  box.hidden = false; $('runLogsTitle').textContent = `Run logs: ${runId.slice(0, 8)}`; out.textContent = 'Loading…';
+  try {
+    const r = await fetch(`/api/runs/${runId}/logs`);
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    const l = await r.json();
+    out.textContent = l.length ? l.map((e) => `${new Date(e.time).toLocaleTimeString()} [${e.level}] ${e.message}`).join('\n') : '(this run wrote no log lines)';
+  } catch (e) { out.textContent = `Could not load logs: ${e.message}`; }
+  box.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+};
 window.cancelRun = (id) => post(`/api/runs/${id}/cancel`);
 window.syncNow = () => post('/api/sync');
 window.select = (id) => { selected = id; refresh(); };
@@ -117,7 +127,7 @@ async function refresh() {
       $('history').innerHTML = runs.length ? '<table><thead><tr><th>Status</th><th>Trigger</th><th>Started</th><th>Took</th><th>Attempts</th><th>Logs</th><th>Output / error</th></tr></thead><tbody>' +
         runs.map((r) => `<tr><td>${badge(r.status)}</td><td>${esc(r.trigger)}</td><td class="muted">${rel(r.startedAt)}</td>
           <td>${r.completedAt ? dur(r.startedAt, r.completedAt) : '…'}</td><td>${r.attempt}</td>
-          <td><button onclick="logs('${esc(r.runId)}')">Logs</button></td>
+          <td><button onclick="showLogs('${esc(r.runId)}')">Logs</button></td>
           <td>${r.error ? `<pre class="err">${esc(r.error)}</pre>` : r.output ? `<pre>${esc(r.output)}</pre>` : ''}</td></tr>`).join('') + '</tbody></table>'
         : '<span class="muted">No runs yet.</span>';
     }
