@@ -3,18 +3,8 @@
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
   </PropertyGroup>
   <ItemGroup>
-    <!-- Library dependencies (each approved individually) -->
-    <PackageVersion Include="Quartz" Version="4.10.0" />
-    <PackageVersion Include="Quartz.Extensions.Hosting" Version="4.10.0" />
-    <PackageVersion Include="LibGit2Sharp" Version="0.32.0" />
-    <PackageVersion Include="YamlDotNet" Version="18.1.1" />
-    <PackageVersion Include="JsonSchema.Net" Version="9.7.3" />
-    <PackageVersion Include="Microsoft.CodeAnalysis.CSharp.Scripting" Version="5.13.0" />
-    <PackageVersion Include="Jint" Version="4.18.2" />
-    <PackageVersion Include="Microsoft.EntityFrameworkCore.Sqlite" Version="10.0.16" />
-    <PackageVersion Include="MoonSharp" Version="2.0.0" />
+    <PackageVersion Include="YamlDotNet" Version="18.1.2" />
     <!-- Test dependencies -->
     <PackageVersion Include="xunit.v3" Version="4.0.4" />
-    <PackageVersion Include="NSubstitute" Version="6.2.0" />
   </ItemGroup>
 </Project>

@@ -1,0 +1,3 @@
+name: Python info
+runtime: python
+entry: main.py

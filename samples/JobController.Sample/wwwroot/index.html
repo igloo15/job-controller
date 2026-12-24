@@ -3,137 +3,210 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>JobController sample</title>
+<title>JobController</title>
 <style>
-  :root { color-scheme: light dark; --bg:#f6f7f9; --card:#fff; --text:#1c2128; --muted:#667085; --line:#e4e7ec;
-          --ok:#1a7f4b; --bad:#c0392b; --run:#1f6feb; --warn:#9a6700; --idle:#667085; }
-  @media (prefers-color-scheme: dark) { :root { --bg:#0f1318; --card:#171c23; --text:#e6e9ee; --muted:#9aa4b2; --line:#272e38;
-          --ok:#4cc38a; --bad:#ff7b72; --run:#6cb0ff; --warn:#e3b341; --idle:#9aa4b2; } }
+  :root { --bg:#f6f7f9; --card:#fff; --ink:#1c2430; --mute:#6b7685; --line:#e3e7ee; --accent:#2563eb;
+          --ok:#15803d; --bad:#b91c1c; --warn:#b45309; --run:#2563eb; --idle:#6b7685; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#0f141b; --card:#171e28; --ink:#e6ebf2; --mute:#8d99aa; --line:#27313f; --accent:#6ea0ff;
+            --ok:#4ade80; --bad:#f87171; --warn:#fbbf24; --run:#6ea0ff; --idle:#8d99aa; }
+  }
   * { box-sizing: border-box; }
-  body { margin:0; font:14px/1.45 system-ui, sans-serif; background:var(--bg); color:var(--text); }
-  main { max-width:1100px; margin:0 auto; padding:20px; }
-  h1 { font-size:20px; margin:0 0 4px; } h2 { font-size:13px; text-transform:uppercase; letter-spacing:.05em; color:var(--muted); margin:0 0 10px; }
-  .sub { color:var(--muted); margin-bottom:16px; }
-  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:14px 16px; margin-bottom:16px; }
-  table { width:100%; border-collapse:collapse; } th,td { text-align:left; padding:7px 8px; border-bottom:1px solid var(--line); vertical-align:top; }
-  th { color:var(--muted); font-weight:500; font-size:12px; } tr:last-child td { border-bottom:0; }
-  tr.task { cursor:pointer; } tr.task:hover { background:color-mix(in srgb, var(--line) 40%, transparent); }
-  .badge { display:inline-block; padding:1px 8px; border-radius:99px; font-size:12px; border:1px solid currentColor; }
-  .Running,.Pending { color:var(--run); } .Idle,.Cancelled { color:var(--idle); } .Disabled { color:var(--warn); }
-  .Succeeded { color:var(--ok); } .Failed,.TimedOut,.Invalid { color:var(--bad); }
-  button { font:inherit; padding:3px 10px; border-radius:6px; border:1px solid var(--line); background:var(--card); color:var(--text); cursor:pointer; }
-  button:hover { border-color:var(--run); } button:disabled { opacity:.45; cursor:default; }
-  .bar { display:flex; gap:16px; flex-wrap:wrap; align-items:center; }
-  .muted { color:var(--muted); } .err { color:var(--bad); } code { font:12px ui-monospace, monospace; }
-  .cols { display:grid; grid-template-columns:1fr 1fr; gap:16px; } @media (max-width:800px) { .cols { grid-template-columns:1fr; } }
-  pre { margin:6px 0 0; white-space:pre-wrap; word-break:break-word; font:12px ui-monospace, monospace; color:var(--muted); }
+  body { margin:0; background:var(--bg); color:var(--ink); font:14px/1.45 system-ui, sans-serif; }
+  header { display:flex; align-items:baseline; gap:16px; padding:14px 24px; border-bottom:1px solid var(--line); background:var(--card); }
+  header h1 { font-size:18px; margin:0; }
+  header .sub { color:var(--mute); }
+  main { display:grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap:16px; padding:16px 24px; max-width:1500px; margin:auto; }
+  @media (max-width: 1000px) { main { grid-template-columns: 1fr; } }
+  section { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:14px 16px; }
+  section.wide { grid-column: 1 / -1; }
+  h2 { font-size:13px; text-transform:uppercase; letter-spacing:.05em; color:var(--mute); margin:0 0 10px; display:flex; justify-content:space-between; align-items:center; }
+  table { width:100%; border-collapse:collapse; }
+  th { text-align:left; color:var(--mute); font-weight:500; font-size:12px; padding:4px 8px; border-bottom:1px solid var(--line); }
+  td { padding:6px 8px; border-bottom:1px solid var(--line); vertical-align:middle; }
+  tr.click { cursor:pointer; } tr.click:hover td { background:color-mix(in srgb, var(--accent) 7%, transparent); }
+  tr.sel td { background:color-mix(in srgb, var(--accent) 12%, transparent); }
+  .pill { display:inline-block; padding:1px 8px; border-radius:99px; font-size:12px; font-weight:600; border:1px solid currentColor; }
+  .Succeeded, .Online { color:var(--ok); } .Failed, .Offline { color:var(--bad); } .TimedOut { color:var(--warn); }
+  .Running { color:var(--run); } .Assigned { color:var(--run); } .Queued, .Cancelled { color:var(--idle); }
+  .bar { height:6px; background:var(--line); border-radius:3px; overflow:hidden; min-width:60px; }
+  .bar > i { display:block; height:100%; background:var(--accent); }
+  .tag { display:inline-block; background:var(--bg); border:1px solid var(--line); border-radius:4px; padding:0 6px; margin-right:4px; font-size:12px; color:var(--mute); }
+  .mute { color:var(--mute); } .mono { font-family:ui-monospace, Menlo, Consolas, monospace; font-size:12px; }
+  form { display:grid; grid-template-columns: repeat(6, 1fr); gap:8px; }
+  form label { display:flex; flex-direction:column; gap:2px; font-size:12px; color:var(--mute); grid-column: span 2; }
+  form label.w3 { grid-column: span 3; } form label.w4 { grid-column: span 4; } form label.w6 { grid-column: span 6; }
+  input, select, textarea { font:inherit; color:var(--ink); background:var(--bg); border:1px solid var(--line); border-radius:6px; padding:6px 8px; width:100%; }
+  textarea { min-height:70px; resize:vertical; }
+  button { font:inherit; border:1px solid var(--line); background:var(--card); color:var(--ink); border-radius:6px; padding:5px 12px; cursor:pointer; }
+  button:hover { border-color:var(--accent); } button.primary { background:var(--accent); border-color:var(--accent); color:#fff; }
+  button.danger { color:var(--bad); }
+  .quick { display:flex; flex-wrap:wrap; gap:6px; margin-bottom:12px; }
+  pre { margin:0; background:var(--bg); border:1px solid var(--line); border-radius:6px; padding:8px 10px; max-height:300px; overflow:auto; white-space:pre-wrap; word-break:break-word; }
+  dl { display:grid; grid-template-columns:110px 1fr; gap:2px 12px; margin:0 0 10px; } dt { color:var(--mute); } dd { margin:0; }
+  .empty { color:var(--mute); padding:8px 0; } .err { color:var(--bad); margin-top:6px; }
+  .ai-only { display:none; } form.ai .ai-only { display:flex; } form.ai .task-only { display:none; }
 </style>
 </head>
 <body>
+<header>
+  <h1>JobController</h1>
+  <span class="sub" id="summary">connecting…</span>
+</header>
 <main>
-  <h1>JobController sample</h1>
-  <div class="sub">Tasks loaded from a git repository and run on the host's Quartz scheduler. Refreshes every 3 seconds.</div>
+  <section>
+    <h2>Executors <span class="mute" id="exCount"></span></h2>
+    <div id="executors"></div>
+  </section>
 
-  <div class="card"><div class="bar" id="sync"></div></div>
+  <section>
+    <h2>Send a test job</h2>
+    <div class="quick" id="quick"></div>
+    <form id="form" autocomplete="off">
+      <label class="w3">Kind
+        <select id="kind"><option>Task</option><option>Ai</option></select></label>
+      <label class="w3">Name (optional)<input id="name" placeholder="my test"></label>
+      <label class="w4">Repository URL<input id="repo" required></label>
+      <label>Ref (optional)<input id="ref" placeholder="main"></label>
+      <label class="w4 task-only">Task path<input id="path" value="hello"></label>
+      <label class="w4 ai-only">Model<input id="model" placeholder="LiteLLM model name"></label>
+      <label class="w6 ai-only">Prompts — separate several with a line containing only <code>---</code>. Each must describe the JSON schema you want back. Variables like {{started_date}}, {{executor_name}}, {{trigger}}, {{meta.region}}, {{commit_sha}} are replaced.<textarea id="prompt">List the top-level directories of this repository. Reply with only JSON: {"directories": [string]}
+---
+Name the main programming language of this repository. Reply with only JSON: {"language": string}</textarea></label>
+      <label class="ai-only">Max attempts per prompt<input id="attempts" type="number" min="1" placeholder="executor default"></label>
+      <label class="ai-only">Prompt timeout (s)<input id="promptTimeout" type="number" min="1" placeholder="executor default"></label>
+      <label class="ai-only">Parallel prompts<input id="parallel" type="number" min="1" placeholder="executor default"></label>
+      <label class="w3">Trigger (why it runs)<input id="trigger" value="manual test"></label>
+      <label class="w3">Metadata (key=value, comma separated)<input id="meta" placeholder="region=eu, ticket=ABC-1"></label>
+      <label class="w3">Tags (comma separated)<input id="tags" placeholder="python, ai"></label>
+      <label>Priority<input id="priority" type="number" value="0"></label>
+      <label>Timeout (s)<input id="timeout" type="number" placeholder="default"></label>
+      <div style="grid-column:1/-1"><button class="primary">Submit job</button> <span class="err" id="formErr"></span></div>
+    </form>
+  </section>
 
-  <div class="card"><h2>Tasks</h2>
-    <table><thead><tr><th>Task</th><th>Language</th><th>Schedule</th><th>State</th><th>Next run</th><th>Last run</th><th></th></tr></thead>
-    <tbody id="tasks"></tbody></table>
-    <div class="muted" id="hint" style="margin-top:8px">Click a task to see its run history.</div>
-  </div>
+  <section class="wide">
+    <h2>Jobs
+      <span><select id="stateFilter"><option value="">all states</option><option>Queued</option><option>Assigned</option><option>Running</option><option>Succeeded</option><option>Failed</option><option>Cancelled</option><option>TimedOut</option></select></span>
+    </h2>
+    <div id="jobs"></div>
+  </section>
 
-  <div class="cols">
-    <div class="card"><h2>Running now</h2><div id="running"></div></div>
-    <div class="card"><h2>Upcoming (next 24 h)</h2><div id="schedule"></div></div>
-  </div>
-
-  <div class="card" id="historyCard" hidden><h2 id="historyTitle">History</h2><div id="history"></div><div id="runLogsBox" hidden><h2 id="runLogsTitle" style="margin-top:14px">Run logs</h2><pre id="runLogs"></pre></div></div>
+  <section class="wide" id="detail" hidden>
+    <h2>Job detail <button id="closeDetail">close</button></h2>
+    <div id="detailBody"></div>
+  </section>
 </main>
-<script>
-const $ = (id) => document.getElementById(id);
-const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]));
-const badge = (s) => `<span class="badge ${esc(s)}">${esc(s)}</span>`;
-const dur = (a, b) => { const ms = new Date(b) - new Date(a); return ms < 1000 ? ms + ' ms' : (ms / 1000).toFixed(1) + ' s'; };
-function rel(iso) {
-  if (!iso) return '–';
-  const s = Math.round((new Date(iso) - Date.now()) / 1000), abs = Math.abs(s);
-  const t = abs < 90 ? abs + 's' : abs < 5400 ? Math.round(abs / 60) + 'm' : abs < 172800 ? Math.round(abs / 3600) + 'h' : Math.round(abs / 86400) + 'd';
-  return s >= 0 ? 'in ' + t : t + ' ago';
-}
-const get = (u) => fetch(u).then((r) => r.json());
-let selected = null, defs = {};
 
-async function post(url) {
-  const r = await fetch(url, { method: 'POST' });
-  if (!r.ok) alert((await r.json().catch(() => ({}))).error ?? 'Request failed: ' + r.status);
-  refresh();
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const ago = iso => { if (!iso) return ''; const s = Math.max(0, (Date.now() - new Date(iso)) / 1000);
+  return s < 60 ? Math.round(s) + 's ago' : s < 3600 ? Math.round(s/60) + 'm ago' : Math.round(s/3600) + 'h ago'; };
+const dur = j => { if (!j.startedAt) return ''; const s = (new Date(j.finishedAt || Date.now()) - new Date(j.startedAt)) / 1000; return s.toFixed(1) + 's'; };
+const pill = s => `<span class="pill ${esc(s)}">${esc(s)}</span>`;
+const api = async (path, opts) => { const r = await fetch('/api' + path, opts); if (!r.ok) throw new Error((await r.text()) || r.status); return r.status === 204 || r.status === 202 ? null : r.json(); };
+
+let selected = null, logOffset = 0, logText = '', config = { taskRepoUrl: '', tasks: [] };
+
+async function loadExecutors() {
+  const list = await api('/executors');
+  const online = list.filter(e => e.state === 'Online');
+  $('exCount').textContent = `${online.length} online / ${list.length}`;
+  $('executors').innerHTML = list.length ? `<table><tr><th>Name</th><th>State</th><th>Load</th><th>Tags</th><th>Seen</th></tr>` +
+    list.map(e => `<tr><td>${esc(e.name)}<div class="mute mono">${esc(e.id.slice(0,8))}</div></td><td>${pill(e.state)}${e.state==='Online' && !e.accepting ? ' <span class="mute">full</span>' : ''}</td>
+      <td><div class="bar"><i style="width:${e.capacity ? 100*e.runningJobs/e.capacity : 0}%"></i></div><span class="mute">${e.runningJobs}/${e.capacity}</span></td>
+      <td>${e.tags.map(t => `<span class="tag">${esc(t)}</span>`).join('')}</td><td class="mute">${ago(e.lastSeen)}</td></tr>`).join('') + '</table>'
+    : '<div class="empty">No executors have registered yet.</div>';
+  return list;
 }
-window.trigger = (id) => post(`/api/tasks/${encodeURIComponent(id)}/trigger`);
-window.pause = (id) => post(`/api/tasks/${encodeURIComponent(id)}/pause`);
-window.resume = (id) => post(`/api/tasks/${encodeURIComponent(id)}/resume`);
-window.showLogs = async (runId) => {
-  const box = $('runLogsBox'), out = $('runLogs');
-  box.hidden = false; $('runLogsTitle').textContent = `Run logs: ${runId.slice(0, 8)}`; out.textContent = 'Loading…';
-  try {
-    const r = await fetch(`/api/runs/${runId}/logs`);
-    if (!r.ok) throw new Error(`HTTP ${r.status}`);
-    const l = await r.json();
-    out.textContent = l.length ? l.map((e) => `${new Date(e.time).toLocaleTimeString()} [${e.level}] ${e.message}`).join('\n') : '(this run wrote no log lines)';
-  } catch (e) { out.textContent = `Could not load logs: ${e.message}`; }
-  box.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-};
-window.cancelRun = (id) => post(`/api/runs/${id}/cancel`);
-window.syncNow = () => post('/api/sync');
-window.select = (id) => { selected = id; refresh(); };
+
+async function loadJobs() {
+  const st = $('stateFilter').value;
+  const jobs = await api('/jobs' + (st ? '?state=' + st : ''));
+  $('jobs').innerHTML = jobs.length ? `<table><tr><th>Job</th><th>Kind</th><th>State</th><th>Executor</th><th>Created</th><th>Duration</th><th></th></tr>` +
+    jobs.slice(0, 100).map(j => `<tr class="click ${j.id === selected ? 'sel' : ''}" data-id="${j.id}"><td>${esc(j.name)}<div class="mute mono">${esc(j.id.slice(0,8))}</div></td>
+      <td>${esc(j.kind)}</td><td>${pill(j.state)}</td><td>${esc(j.executorName || '')}</td><td class="mute">${ago(j.createdAt)}</td><td class="mute">${dur(j)}</td>
+      <td>${['Queued','Assigned','Running'].includes(j.state) ? `<button class="danger" data-cancel="${j.id}">${j.cancelRequested ? 'cancelling…' : 'Cancel'}</button>` : ''}</td></tr>`).join('') + '</table>'
+    : '<div class="empty">No jobs yet. Send one from the form above.</div>';
+  const counts = {}; jobs.forEach(j => counts[j.state] = (counts[j.state] || 0) + 1);
+  if (!st) $('summary').textContent = Object.entries(counts).map(([k, v]) => `${v} ${k.toLowerCase()}`).join(' · ') || 'no jobs';
+  return jobs;
+}
+
+async function loadDetail(reset) {
+  if (!selected) return;
+  if (reset) { logOffset = 0; logText = ''; }
+  let j; try { j = await api('/jobs/' + selected); } catch { return; }
+  const page = await api(`/jobs/${selected}/logs?offset=${logOffset}`);
+  logOffset = page.nextOffset; logText += page.lines.map(l => l + '\n').join('');
+  const r = j.result || {};
+  $('detail').hidden = false;
+  $('detailBody').innerHTML = `<dl><dt>Name</dt><dd>${esc(j.name)} ${pill(j.state)}</dd><dt>Id</dt><dd class="mono">${esc(j.id)}</dd>
+    <dt>Executor</dt><dd>${esc(j.executorName || '—')}</dd><dt>Attempt</dt><dd>${j.attempt}/${j.maxAttempts}</dd><dt>Trigger</dt><dd>${esc(j.trigger || '—')}${j.submittedBy ? ' · by ' + esc(j.submittedBy) : ''}${Object.keys(j.metadata || {}).length ? ' · ' + Object.entries(j.metadata).map(([k, v]) => `<span class="tag">${esc(k)}=${esc(v)}</span>`).join('') : ''}</dd>
+    ${j.tags.length ? `<dt>Tags</dt><dd>${j.tags.map(t => `<span class="tag">${esc(t)}</span>`).join('')}</dd>` : ''}
+    ${j.error ? `<dt>Error</dt><dd style="color:var(--bad)">${esc(j.error)}</dd>` : ''}
+    ${r.exitCode != null ? `<dt>Exit code</dt><dd>${r.exitCode}</dd>` : ''}</dl>
+    ${(r.responses || []).map(p => `<h2>${esc(p.name)} ${pill(p.succeeded ? 'Succeeded' : 'Failed')} <span class="mute">${p.attempts} attempt${p.attempts === 1 ? '' : 's'}</span></h2>
+      <div class="mute" style="margin-bottom:4px">${esc(p.renderedPrompt || p.prompt)}</div>
+      ${p.error ? `<div class="err">${esc(p.error)}</div>` : ''}
+      <pre>${esc(p.json != null ? JSON.stringify(p.json, null, 2) : p.output || '')}</pre>${p.diff ? `<pre>${esc(p.diff)}</pre>` : ''}`).join('')}
+    ${r.responses ? '' : r.json != null ? `<h2>Result (JSON)</h2><pre>${esc(JSON.stringify(r.json, null, 2))}</pre>` : r.output ? `<h2>Output</h2><pre>${esc(r.output)}</pre>` : ''}
+    ${!r.responses && r.diff ? `<h2>Diff</h2><pre>${esc(r.diff)}</pre>` : ''}
+    <h2>Log</h2><pre id="log">${esc(logText) || '<span class="mute">(no output yet)</span>'}</pre>`;
+  const log = $('log'); log.scrollTop = log.scrollHeight;
+}
 
 async function refresh() {
-  try {
-    const [sync, tasks, status, running, schedule] = await Promise.all([
-      get('/api/sync'), get('/api/tasks'), get('/api/status'), get('/api/running'), get('/api/schedule?hours=24&max=12')]);
-    defs = Object.fromEntries(tasks.map((t) => [t.id, t]));
-
-    $('sync').innerHTML = `
-      <div><b>Repository</b> ${sync.revision ? '<code>' + esc(sync.revision.slice(0, 8)) + '</code>' : '<span class="muted">not loaded yet</span>'}</div>
-      <div class="muted">last success ${rel(sync.lastSuccess)}</div>
-      ${sync.lastError ? `<div class="err">sync error: ${esc(sync.lastError)}</div>` : ''}
-      <div style="margin-left:auto"><button onclick="syncNow()">Sync now</button></div>`;
-
-    $('tasks').innerHTML = status.map((s) => {
-      const d = defs[s.taskId], sc = d?.schedule;
-      const when = !sc ? '' : sc.cron ? `<code>${esc(sc.cron)}</code> ${esc(sc.timeZone)}` : `every <code>${esc(sc.interval)}</code>`;
-      const last = s.lastRun ? `${badge(s.lastRun.status)} <span class="muted">${rel(s.lastRun.completedAt ?? s.lastRun.startedAt)}</span>` : '<span class="muted">never</span>';
-      const errs = s.validationErrors?.length ? `<pre class="err">${esc(s.validationErrors.join('\n'))}</pre>` : '';
-      return `<tr class="task" onclick="select('${esc(s.taskId)}')">
-        <td><b>${esc(d?.name ?? s.taskId)}</b><div class="muted">${esc(s.taskId)}${d?.tags?.length ? ' · ' + esc(d.tags.join(', ')) : ''}</div>${errs}</td>
-        <td>${esc(d?.script.language ?? '')}</td><td>${when}</td><td>${badge(s.state)}</td>
-        <td>${rel(s.nextFireTime)}</td><td>${last}</td>
-        <td>${d ? `<button onclick="event.stopPropagation();trigger('${esc(s.taskId)}')" ${s.state === 'Disabled' ? 'disabled' : ''}>Run now</button>
-          ${s.state === 'Paused' ? `<button onclick="event.stopPropagation();resume('${esc(s.taskId)}')">Resume</button>` : `<button onclick="event.stopPropagation();pause('${esc(s.taskId)}')" ${s.state === 'Disabled' ? 'disabled' : ''}>Pause</button>`}` : ''}</td></tr>`;
-    }).join('') || '<tr><td colspan="7" class="muted">No tasks loaded.</td></tr>';
-
-    $('running').innerHTML = running.length ? running.map((r) => `
-      <div style="display:flex;gap:8px;align-items:center;justify-content:space-between;padding:4px 0">
-        <div>${badge(r.status)} <b>${esc(r.taskId)}</b> <span class="muted">attempt ${r.attempt}, started ${rel(r.startedAt)}</span></div>
-        <button onclick="cancelRun('${esc(r.runId)}')">Cancel</button></div>`).join('') : '<span class="muted">Nothing is running.</span>';
-
-    $('schedule').innerHTML = schedule.length ? '<table><tbody>' + schedule.map((o) =>
-      `<tr><td>${esc(o.taskId)}</td><td class="muted">${esc(new Date(o.fireTime).toLocaleTimeString())}</td><td class="muted">${rel(o.fireTime)}</td></tr>`).join('') + '</tbody></table>'
-      : '<span class="muted">No upcoming runs.</span>';
-
-    if (selected) {
-      const runs = await get(`/api/history/${encodeURIComponent(selected)}?limit=15`);
-      $('historyCard').hidden = false;
-      $('historyTitle').textContent = `History: ${selected}`;
-      $('history').innerHTML = runs.length ? '<table><thead><tr><th>Status</th><th>Trigger</th><th>Started</th><th>Took</th><th>Attempts</th><th>Logs</th><th>Output / error</th></tr></thead><tbody>' +
-        runs.map((r) => `<tr><td>${badge(r.status)}</td><td>${esc(r.trigger)}</td><td class="muted">${rel(r.startedAt)}</td>
-          <td>${r.completedAt ? dur(r.startedAt, r.completedAt) : '…'}</td><td>${r.attempt}</td>
-          <td><button onclick="showLogs('${esc(r.runId)}')">Logs</button></td>
-          <td>${r.error ? `<pre class="err">${esc(r.error)}</pre>` : r.output ? `<pre>${esc(r.output)}</pre>` : ''}</td></tr>`).join('') + '</tbody></table>'
-        : '<span class="muted">No runs yet.</span>';
-    }
-  } catch (e) { $('sync').innerHTML = `<div class="err">Cannot reach the API: ${esc(e.message)}</div>`; }
+  try { await Promise.all([loadExecutors(), loadJobs(), loadDetail(false)]); } catch (e) { $('summary').textContent = 'error: ' + e.message; }
 }
-refresh(); setInterval(refresh, 3000);
+
+function select(id) { selected = id; loadDetail(true); refresh(); $('detail').scrollIntoView({ behavior: 'smooth' }); }
+
+$('jobs').addEventListener('click', async e => {
+  const c = e.target.closest('[data-cancel]');
+  if (c) { e.stopPropagation(); await api(`/jobs/${c.dataset.cancel}/cancel`, { method: 'POST' }); return refresh(); }
+  const row = e.target.closest('tr[data-id]'); if (row) select(row.dataset.id);
+});
+$('closeDetail').onclick = () => { selected = null; $('detail').hidden = true; refresh(); };
+$('stateFilter').onchange = refresh;
+$('kind').onchange = () => $('form').classList.toggle('ai', $('kind').value === 'Ai');
+
+async function submit(job) {
+  $('formErr').textContent = '';
+  try { const created = await api('/jobs', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(job) }); select(created.id); }
+  catch (e) { $('formErr').textContent = e.message; }
+}
+
+$('form').onsubmit = e => {
+  e.preventDefault();
+  const num = id => $(id).value === '' ? undefined : Number($(id).value);
+  const ai = $('kind').value === 'Ai';
+  submit({
+    name: $('name').value || undefined, kind: $('kind').value, trigger: $('trigger').value || undefined, submittedBy: 'sample web UI',
+    metadata: Object.fromEntries($('meta').value.split(',').map(p => p.split('=').map(x => x.trim())).filter(p => p[0] && p[1])),
+    repository: { url: $('repo').value, ref: $('ref').value || undefined },
+    task: ai ? undefined : { path: $('path').value || '.' },
+    ai: ai ? { prompts: $('prompt').value.split(/^---\s*$/m).map(p => p.trim()).filter(Boolean).map(prompt => ({ prompt })),
+               model: $('model').value || undefined, maxAttempts: num('attempts'), promptTimeoutSeconds: num('promptTimeout'), maxParallelPrompts: num('parallel') } : undefined,
+    tags: $('tags').value.split(',').map(t => t.trim()).filter(Boolean),
+    priority: num('priority') ?? 0, timeoutSeconds: num('timeout'),
+  });
+};
+
+(async () => {
+  try { config = await (await fetch('/demo/config')).json(); } catch {}
+  $('repo').value = config.taskRepoUrl;
+  $('quick').innerHTML = '<span class="mute" style="align-self:center">Quick tests:</span>' +
+    config.tasks.map(t => `<button data-task="${t}">${t}</button>`).join('') + '<button data-burst="1">burst ×6</button>';
+  $('quick').onclick = e => {
+    const b = e.target.closest('button'); if (!b) return;
+    const one = t => ({ name: 'sample: ' + t, kind: 'Task', trigger: 'quick test button', submittedBy: 'sample web UI', metadata: { demo: 'true' }, repository: { url: config.taskRepoUrl }, task: { path: t }, tags: [] });
+    if (b.dataset.task) submit(one(b.dataset.task));
+    else for (let i = 0; i < 6; i++) submit({ ...one('slow'), name: `sample: burst ${i + 1}`, timeoutSeconds: 15 });
+  };
+  refresh(); setInterval(refresh, 2000);
+})();
 </script>
 </body>
 </html>

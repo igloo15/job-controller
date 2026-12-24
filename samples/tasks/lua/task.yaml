@@ -1,0 +1,3 @@
+name: Lua info
+runtime: lua
+entry: main.lua

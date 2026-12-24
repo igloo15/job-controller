@@ -1,0 +1,3 @@
+name: Node info
+runtime: node
+entry: main.js

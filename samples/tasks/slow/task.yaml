@@ -1,0 +1,3 @@
+name: Slow (30s, try cancelling it)
+runtime: bash
+entry: run.sh

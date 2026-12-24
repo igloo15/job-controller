@@ -1,0 +1,4 @@
+name: Hello (bash)
+runtime: bash
+entry: run.sh
+args: [world, "{{started_date}}"]

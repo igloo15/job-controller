@@ -1,53 +1,44 @@
-# Runs the sample app plus everything it needs:
-#   tasks-repo : a git server (git://) seeded with the example tasks; push to it to change tasks live
-#   app        : the ASP.NET sample host, with the Python and Node runtimes the tasks need
-#
-#   docker compose up --build
-#   open http://localhost:8080
+# Controller + web UI (http://localhost:8080), two executors and a sample git server:  docker compose up --build
+# Secrets are read from files under ./secrets and mounted at /run/secrets/<name>; the apps load them with
+# AddKeyPerFile, so a secret named "Executor__RegistrationToken" sets Executor:RegistrationToken.
+#   mkdir secrets && printf 'dev-registration-token' > secrets/registration_token && printf 'sk-...' > secrets/litellm_api_key
 services:
-  tasks-repo:
+  # Serves samples/tasks as git://sample-git/tasks.git so the web UI's test jobs need no external repository.
+  sample-git:
     build:
       context: .
-      dockerfile: docker/git-server.Dockerfile
-    ports:
-      - "${GIT_PORT:-9418}:9418"
-    volumes:
-      - tasks-repo-data:/repos
-    healthcheck:
-      test: ["CMD", "git", "ls-remote", "git://127.0.0.1/tasks.git"]
-      interval: 3s
-      timeout: 3s
-      retries: 20
+      dockerfile: docker/sample-git.Dockerfile
 
-  app:
+  controller:
     build:
       context: .
-      dockerfile: docker/app.Dockerfile
+      dockerfile: docker/controller-sample.Dockerfile
+    secrets:
+      - source: registration_token
+        target: JobController__RegistrationToken
     ports:
-      - "${APP_PORT:-8080}:8080"
+      - "8080:8080"
+
+  executor:
+    build:
+      context: .
+      dockerfile: docker/executor.Dockerfile
+    depends_on: [controller, sample-git]
+    deploy:
+      replicas: 2
+    secrets:
+      - source: registration_token
+        target: Executor__RegistrationToken
+      - source: litellm_api_key
+        target: Executor__LiteLlm__ApiKey
     environment:
-      JobController__Repository__Url: git://tasks-repo/tasks.git
-      JobController__Repository__Branch: main
-      JobController__SyncInterval: "00:00:10"
-      # Secrets tasks may request with `secrets:` in task.yaml (only this section is readable by tasks).
-      JobController__Secrets__DEMO_TOKEN: ${DEMO_TOKEN:-demo-token-value}
-      # Push webhook: POST http://localhost:8080/hooks/git (GitHub HMAC or GitLab token). Gives instant sync after a push.
-      JobController__Webhook__Secret: ${WEBHOOK_SECRET:-dev-webhook-secret}
-      # For a private HTTPS repository instead, set the URL above and add:
-      #   JobController__Repository__Credentials__Username: x-access-token
-      #   JobController__Repository__Credentials__Password: ${TASKS_TOKEN}
-    volumes:
-      - app-data:/data
-    depends_on:
-      tasks-repo:
-        condition: service_healthy
-    healthcheck:
-      test: ["CMD", "curl", "-fsS", "http://localhost:8080/health"]
-      interval: 5s
-      timeout: 3s
-      retries: 12
-      start_period: 10s
+      Executor__ControllerUrl: http://controller:8080/executor-api
+      Executor__MaxParallelTasks: "2"
+      Executor__LiteLlm__Url: ${LITELLM_URL:-http://litellm:4000}
+      Executor__LiteLlm__DefaultModel: ${LITELLM_MODEL:-gpt-4o}
 
-volumes:
-  tasks-repo-data:
-  app-data:
+secrets:
+  registration_token:
+    file: ./secrets/registration_token
+  litellm_api_key:
+    file: ./secrets/litellm_api_key

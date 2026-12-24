@@ -4,6 +4,8 @@
 .vs/
 .idea/
 tests/
+docs/
 *.md
 !README.md
 docker-compose*.yml
+TestResults/

@@ -3,18 +3,10 @@
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
     <IsPackable>false</IsPackable>
-    <!-- Lets `dotnet run` work on a machine that only has a newer runtime installed -->
-    <RollForward>LatestMajor</RollForward>
   </PropertyGroup>
 
   <ItemGroup>
     <ProjectReference Include="../../src/JobController/JobController.csproj" />
-    <PackageReference Include="Quartz.Extensions.Hosting" />
-  </ItemGroup>
-
-  <ItemGroup>
-    <!-- The example tasks ship with the app so `dotnet run` can seed a throw-away git repository from them. -->
-    <Content Include="../../docs/examples/tasks/**" Link="example-tasks/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>
